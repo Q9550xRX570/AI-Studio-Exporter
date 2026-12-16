@@ -1,0 +1,11 @@
+/target
+/ui/node_modules
+/ui/dist
+/ui/test-results
+/ui/playwright-report
+/src-tauri/target
+/src-tauri/gen/schemas
+*.db
+*.db-wal
+*.db-shm
+.DS_Store

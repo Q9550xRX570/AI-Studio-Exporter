@@ -1,0 +1,100 @@
+/* ==========================================================================
+   Antigravity Interface Mode — Single Source of Truth Design Tokens
+   Every component in Antigravity mode reads exclusively from these tokens.
+   ========================================================================== */
+
+:root[data-mode='antigravity'] {
+  /* Fonts */
+  --font-sans: 'Inter Variable', 'Inter', 'Google Sans Flex Variable'; /* source: ekran görüntüsünden ölçüm + paketli OFL-1.1 */
+  --font-mono: 'Google Sans Code Variable', 'Google Sans Code', monospace; /* source: canlı ölçüm + paketli OFL-1.1 */
+
+  /* Typography scale */
+  --text-xs: 11px; /* source: ekran görüntüsünden ölçüm */
+  --text-sm: 12.5px; /* source: ekran görüntüsünden ölçüm */
+  --text-base: 14px; /* source: ekran görüntüsünden ölçüm */
+  --text-md: 15px; /* source: ekran görüntüsünden ölçüm */
+  --text-welcome: 22px; /* source: ekran görüntüsünden ölçüm */
+  --line-height-tight: 1.35; /* source: ekran görüntüsünden ölçüm */
+  --line-height-body: 1.62; /* source: tahmin (açık Antigravity sohbet ekran görüntüsü sağlanmadığı için boş durum tipografisinden türetildi) */
+  --line-height-code: 1.55; /* source: tahmin */
+  --letter-spacing-tight: -0.015em; /* source: ekran görüntüsünden ölçüm */
+  --letter-spacing-normal: 0em; /* source: ekran görüntüsünden ölçüm */
+  --font-weight-regular: 400; /* source: ekran görüntüsünden ölçüm */
+  --font-weight-medium: 500; /* source: ekran görüntüsünden ölçüm */
+  --font-weight-semibold: 600; /* source: ekran görüntüsünden ölçüm */
+
+  /* Surfaces (two-layer dark hierarchy, flat, zero gradients, zero shadows) */
+  --bg-shell: #121116; /* source: ekran görüntüsünden ölçüm (1920 referans, kenar çubuğu & üst şerit) */
+  --bg-main-panel: #050507; /* source: ekran görüntüsünden ölçüm (1920 referans, ana panel zemini) */
+  --bg-surface-row: #201f24; /* source: ekran görüntüsünden ölçüm (New Conversation / aktif satır) */
+  --bg-surface-hover: #1a191f; /* source: tahmin (iki katman arası kademe) */
+  --bg-input: #18171c; /* source: ekran görüntüsünden ölçüm (mesaj/arama kutusu) */
+  --bg-input-btn: #323136; /* source: ekran görüntüsünden ölçüm (yuvarlak gönder/sonraki düğme) */
+  --bg-input-btn-hover: #424148; /* source: tahmin */
+  --bg-user-bubble: #18171c; /* source: tahmin (açık Antigravity sohbet ekran görüntüsü sağlanmadığı için girdi kutusu tonundan türetildi) */
+  --bg-thought-row: #0d0c11; /* source: ekran görüntüsünden ölçüm (dış sarmalayıcı tonu) */
+  --bg-code-block: #0d0c11; /* source: ekran görüntüsünden ölçüm */
+  --bg-code-header: #121116; /* source: ekran görüntüsünden ölçüm */
+  --bg-modal: #16151b; /* source: tahmin */
+  --bg-backdrop: rgba(5, 5, 7, 0.72); /* source: tahmin */
+  --bg-highlight-match: rgba(138, 180, 248, 0.24); /* source: tahmin */
+  --bg-highlight-active: rgba(138, 180, 248, 0.52); /* source: tahmin */
+
+  /* Borders */
+  --border-subtle: #1f1e24; /* source: ekran görüntüsünden ölçüm */
+  --border-input: #2e2d32; /* source: ekran görüntüsünden ölçüm */
+  --border-focus: #52515a; /* source: tahmin */
+
+  /* Text & Icon colors */
+  --text-primary: #eff0f2; /* source: ekran görüntüsünden ölçüm (karşılama metni & birincil başlık) */
+  --text-body: #d2d1d6; /* source: tahmin (açık sohbet gövde metni) */
+  --text-secondary: #bebdc2; /* source: ekran görüntüsünden ölçüm (kenar çubuğu sohbet başlıkları) */
+  --text-muted: #69686d; /* source: ekran görüntüsünden ölçüm (göreli zamanlar & bölüm başlıkları) */
+  --text-placeholder: #737278; /* source: ekran görüntüsünden ölçüm */
+  --icon-primary: #b8b7bc; /* source: ekran görüntüsünden ölçüm */
+  --icon-muted: #6e6d73; /* source: ekran görüntüsünden ölçüm */
+  --accent-primary: #8ab4f8; /* source: ekran görüntüsünden ölçüm */
+  --danger-color: #f28b82; /* source: tahmin */
+
+  /* Syntax highlighting tokens */
+  --tok-keyword: #c792ea; /* source: tahmin */
+  --tok-string: #ecc48d; /* source: tahmin */
+  --tok-comment: #69686d; /* source: ekran görüntüsünden ölçüm */
+  --tok-constant: #f78c6c; /* source: tahmin */
+  --tok-entity: #82aaff; /* source: tahmin */
+  --tok-storage: #c792ea; /* source: tahmin */
+
+  /* Geometry & Layout */
+  --topbar-height: 46px; /* source: ekran görüntüsünden ölçüm (25px * 1.875) */
+  --sidebar-width: 258px; /* source: ekran görüntüsünden ölçüm (138px * 1.875) */
+  --panel-inset-right: 8px; /* source: ekran görüntüsünden ölçüm (5px * 1.875) */
+  --panel-inset-bottom: 8px; /* source: ekran görüntüsünden ölçüm */
+  --panel-radius: 8px; /* source: ekran görüntüsünden ölçüm (top-left eğri 3px * 1.875) */
+  --input-max-width: 776px; /* source: ekran görüntüsünden ölçüm (414px * 1.875) */
+  --stream-max-width: 776px; /* source: ekran görüntüsünden ölçüm (girdi kutusu hizası) */
+  --row-height-primary: 34px; /* source: ekran görüntüsünden ölçüm (18px * 1.875) */
+  --row-height-item: 30px; /* source: ekran görüntüsünden ölçüm (16px * 1.875) */
+
+  /* Radii */
+  --radius-sm: 6px; /* source: ekran görüntüsünden ölçüm */
+  --radius-md: 8px; /* source: ekran görüntüsünden ölçüm */
+  --radius-lg: 14px; /* source: ekran görüntüsünden ölçüm */
+  --radius-pill: 9999px; /* source: ekran görüntüsünden ölçüm */
+
+  /* Spacing */
+  --space-1: 4px; /* source: ekran görüntüsünden ölçüm */
+  --space-2: 8px; /* source: ekran görüntüsünden ölçüm */
+  --space-3: 12px; /* source: ekran görüntüsünden ölçüm */
+  --space-4: 16px; /* source: ekran görüntüsünden ölçüm */
+  --space-5: 20px; /* source: ekran görüntüsünden ölçüm */
+  --space-6: 24px; /* source: ekran görüntüsünden ölçüm */
+
+  /* Transitions */
+  --transition-fast: 120ms ease; /* source: tahmin */
+  --transition-panel: 180ms cubic-bezier(0.2, 0, 0, 1); /* source: tahmin */
+
+  /* Scrollbars */
+  --scrollbar-thumb: #2b2a30; /* source: tahmin */
+  --scrollbar-thumb-hover: #3d3c44; /* source: tahmin */
+  --scrollbar-track: transparent; /* source: ekran görüntüsünden ölçüm */
+}

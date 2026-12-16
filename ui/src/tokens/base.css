@@ -1,0 +1,258 @@
+/* ==========================================================================
+   Shared Token-Driven Base Styles (Chromium, Edge, Firefox, WebKitGTK, Android)
+   ========================================================================== */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg-shell);
+  color: var(--text-body);
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: var(--line-height-body);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-optical-sizing: auto;
+  text-rendering: optimizeLegibility;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+  color: inherit;
+}
+
+button {
+  background: transparent;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+}
+
+/* Cross-browser thin scrollbar parity (Firefox + Chromium/Edge/WebKit) */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--scrollbar-track);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: var(--radius-pill);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+}
+
+/* Bundled offline Material Symbols Outlined settings for AI Studio mode */
+.ms-icon {
+  font-family: 'Material Symbols Outlined';
+  font-weight: normal;
+  font-style: normal;
+  font-size: 18px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  letter-spacing: normal;
+  text-transform: none;
+  white-space: nowrap;
+  word-wrap: normal;
+  direction: ltr;
+  user-select: none;
+  font-variation-settings:
+    'FILL' var(--icon-fill, 0),
+    'wght' var(--icon-wght, 300),
+    'GRAD' var(--icon-grad, 0),
+    'opsz' var(--icon-opsz, 20);
+}
+
+/* Shared Markdown & Code Block rendering (strictly token-driven) */
+.md-content p {
+  margin: 0 0 12px;
+}
+
+.md-content p:last-child {
+  margin-bottom: 0;
+}
+
+.md-content strong {
+  color: var(--text-primary);
+  font-weight: var(--font-weight-semibold);
+}
+
+.md-content h1,
+.md-content h2,
+.md-content h3,
+.md-content h4 {
+  color: var(--text-primary);
+  font-weight: var(--font-weight-medium);
+  margin: 18px 0 8px;
+  line-height: var(--line-height-tight);
+}
+
+.md-content h1 { font-size: 1.25em; }
+.md-content h2 { font-size: 1.15em; }
+.md-content h3 { font-size: 1.05em; }
+
+.md-content ul,
+.md-content ol {
+  margin: 8px 0 12px;
+  padding-left: 22px;
+}
+
+.md-content li {
+  margin: 4px 0;
+}
+
+.md-content blockquote {
+  margin: 10px 0;
+  padding: 4px 0 4px 12px;
+  border-left: 2px solid var(--border-input);
+  color: var(--text-muted);
+}
+
+.md-content a {
+  color: var(--accent-primary);
+  text-decoration: none;
+}
+
+.md-content a:hover {
+  text-decoration: underline;
+}
+
+.md-content code:not(.exp-code-body) {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  background: var(--bg-code-block);
+  border: 1px solid var(--border-subtle);
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+
+.md-content table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 12px 0;
+  font-size: var(--text-sm);
+}
+
+.md-content th,
+.md-content td {
+  border: 1px solid var(--border-subtle);
+  padding: 6px 10px;
+  text-align: left;
+}
+
+.md-content th {
+  color: var(--text-primary);
+  background: var(--bg-code-header);
+  font-weight: var(--font-weight-medium);
+}
+
+.exp-code-block {
+  margin: 12px 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-code-block);
+  overflow: hidden;
+}
+
+.exp-code-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 12px;
+  background: var(--bg-code-header);
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.exp-code-lang {
+  font-family: var(--font-mono);
+  text-transform: lowercase;
+}
+
+.exp-code-copy {
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.exp-code-copy:hover {
+  background: var(--bg-surface-hover);
+  color: var(--text-primary);
+}
+
+.exp-code-pre {
+  margin: 0;
+  padding: 12px 14px;
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: var(--line-height-code);
+}
+
+/* Syntect class-based token colors */
+.tok-keyword { color: var(--tok-keyword); }
+.tok-string { color: var(--tok-string); }
+.tok-comment { color: var(--tok-comment); }
+.tok-constant { color: var(--tok-constant); }
+.tok-entity { color: var(--tok-entity); }
+.tok-storage { color: var(--tok-storage); }
+
+/* In-conversation search match highlights */
+mark.find-hit {
+  background: var(--bg-highlight-match);
+  color: var(--text-primary);
+  border-radius: 2px;
+  padding: 0 1px;
+}
+
+mark.find-hit-active {
+  background: var(--bg-highlight-active);
+  color: var(--text-primary);
+}
+
+/* Accessible focus outline */
+:focus-visible {
+  outline: 1.5px solid var(--border-focus);
+  outline-offset: 1px;
+}
+
+/* Android / Touch invisible hit-target expansion without altering desktop visuals */
+@media (pointer: coarse) {
+  .icon-btn {
+    position: relative;
+  }
+  .icon-btn::after {
+    content: '';
+    position: absolute;
+    inset: -8px;
+  }
+}

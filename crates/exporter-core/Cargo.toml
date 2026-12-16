@@ -1,0 +1,28 @@
+[package]
+name = "exporter-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+chrono.workspace = true
+uuid.workspace = true
+sha2.workspace = true
+rusqlite.workspace = true
+zstd.workspace = true
+zip.workspace = true
+walkdir.workspace = true
+rayon.workspace = true
+pulldown-cmark.workspace = true
+ammonia.workspace = true
+syntect.workspace = true
+docx-rs.workspace = true
+csv.workspace = true
+typst.workspace = true
+typst-pdf.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

@@ -1,0 +1,293 @@
+pub mod db;
+pub mod error;
+pub mod exporters;
+pub mod importer;
+pub mod mapping;
+pub mod markdown;
+pub mod search;
+pub mod schema;
+
+#[cfg(test)]
+mod tests {
+    use crate::db::{ImportItemOutcome, LibraryDb, SortOrder};
+    use crate::exporters::{
+        ExportFormat, ExportOptions, ExportTheme, JsonExportVariant, batch_export_to_dir,
+        batch_export_to_zip, export_conversation_to_bytes,
+    };
+    use crate::importer::import_paths_into_db;
+    use crate::mapping::UiMode;
+    use crate::schema::parse_ai_studio_backup;
+    use crate::search::{find_in_conversation, search_all_conversations};
+    use serde_json::json;
+    use std::io::Write;
+    use std::time::Instant;
+    use tempfile::TempDir;
+
+    fn neutral_full_backup_bytes() -> Vec<u8> {
+        let payload = json!({
+            "runSettings": {
+                "temperature": 0.7,
+                "model": "models/sample-model-alpha",
+                "topP": 0.95,
+                "topK": 40,
+                "maxOutputTokens": 4096,
+                "enableCodeExecution": true,
+                "enableSearchAsATool": true,
+                "enableBrowseAsATool": false,
+                "thinkingLevel": "HIGH",
+                "safetySettings": [
+                    { "category": "HARM_CATEGORY_HATE_SPEECH", "threshold": "BLOCK_NONE" }
+                ]
+            },
+            "systemInstruction": {
+                "parts": [
+                    { "text": "Answer concisely with reproducible examples." }
+                ]
+            },
+            "chunkedPrompt": {
+                "chunks": [
+                    {
+                        "role": "user",
+                        "driveDocument": { "id": "doc-sample-001" },
+                        "createTime": "2026-01-10T09:00:00Z",
+                        "tokenCount": 120
+                    },
+                    {
+                        "role": "user",
+                        "text": "Explain Rust ownership and show a Turkish UTF-8 example: ağaç, güneş, şehir.",
+                        "createTime": "2026-01-10T09:00:01Z",
+                        "tokenCount": 24
+                    },
+                    {
+                        "role": "model",
+                        "isThought": true,
+                        "text": "Outline borrowing rules clearly before presenting the snippet.",
+                        "parts": [
+                            { "text": "Outline borrowing rules clearly before presenting the snippet.", "thought": true }
+                        ],
+                        "createTime": "2026-01-10T09:00:02Z",
+                        "tokenCount": 48
+                    },
+                    {
+                        "role": "model",
+                        "text": "Ownership ensures memory safety without a garbage collector.\n\n```rust\nfn main() {\n    let city = String::from(\"İstanbul\");\n    println!(\"{city}\");\n}\n```",
+                        "finishReason": "STOP",
+                        "createTime": "2026-01-10T09:00:04Z",
+                        "tokenCount": 140,
+                        "grounding": {
+                            "webSearchQueries": ["rust ownership guide"],
+                            "groundingSources": [
+                                { "referenceNumber": 1, "uri": "https://example.org/rust", "title": "Example Rust Docs" }
+                            ]
+                        }
+                    }
+                ]
+            }
+        });
+        serde_json::to_vec(&payload).unwrap()
+    }
+
+    fn neutral_minimal_backup_bytes() -> Vec<u8> {
+        let payload = json!({
+            "chunkedPrompt": {
+                "chunks": [
+                    { "role": "user", "text": "Minimal prompt without optional fields." },
+                    { "role": "model", "text": "Minimal reply without timestamps or run settings." }
+                ]
+            }
+        });
+        serde_json::to_vec(&payload).unwrap()
+    }
+
+    #[test]
+    fn test_parse_full_and_minimal_extensionless_backups() {
+        let full = parse_ai_studio_backup(&neutral_full_backup_bytes(), Some("Rust_Ownership_Notes")).unwrap();
+        assert_eq!(full.title, "Rust Ownership Notes");
+        assert_eq!(full.model_id.as_deref(), Some("sample-model-alpha"));
+        assert_eq!(full.turns.len(), 2); // consecutive user chunks merged, consecutive thought+answer model chunks merged
+        assert_eq!(full.turns[1].thought_blocks.len(), 1);
+        assert_eq!(full.total_tokens, Some(332));
+
+        let minimal = parse_ai_studio_backup(&neutral_minimal_backup_bytes(), Some("Minimal_Chat")).unwrap();
+        assert_eq!(minimal.title, "Minimal Chat");
+        assert!(minimal.model_id.is_none());
+        assert!(minimal.total_tokens.is_none());
+        assert!(minimal.run_settings.is_none());
+        assert!(minimal.created_at.is_none());
+        assert!(minimal.turns[0].timestamp.is_none());
+        assert!(minimal.turns[1].thought_blocks.is_empty());
+    }
+
+    #[test]
+    fn test_import_folder_zip_dedup_projects_and_search() {
+        let dir = TempDir::new().unwrap();
+        // Extensionless backup file
+        let f1 = dir.path().join("Sample_Extensionless_Backup");
+        std::fs::write(&f1, neutral_full_backup_bytes()).unwrap();
+        // Non-JSON binary file that should be ignored safely
+        let bin = dir.path().join("ignored.bin");
+        std::fs::write(&bin, [0u8, 159, 146, 150]).unwrap();
+        // ZIP containing both a duplicate and a new minimal backup
+        let zip_path = dir.path().join("takeout_archive.zip");
+        {
+            let file = std::fs::File::create(&zip_path).unwrap();
+            let mut zw = zip::ZipWriter::new(file);
+            let opts = zip::write::SimpleFileOptions::default();
+            zw.start_file("Google AI Studio/Sample_Extensionless_Backup", opts).unwrap();
+            zw.write_all(&neutral_full_backup_bytes()).unwrap();
+            zw.start_file("Google AI Studio/Minimal_Backup", opts).unwrap();
+            zw.write_all(&neutral_minimal_backup_bytes()).unwrap();
+            zw.finish().unwrap();
+        }
+
+        let mut db = LibraryDb::open_in_memory().unwrap();
+        let summary = import_paths_into_db(&mut db, &[dir.path()], None, |_| {}).unwrap();
+        assert_eq!(summary.imported, 2);
+        assert_eq!(summary.duplicates_skipped, 1);
+        assert_eq!(summary.ignored_non_backups, 1);
+
+        // Project creation, moving conversation in, deleting project returns conversation to main list
+        let project = db.create_project("Research Archive").unwrap();
+        let conv_id = &summary.imported_ids[0];
+        db.move_conversation_to_project(conv_id, Some(&project.id)).unwrap();
+        let snap1 = db.list_sidebar(SortOrder::Recent).unwrap();
+        assert_eq!(snap1.projects[0].conversations.len(), 1);
+        assert_eq!(snap1.ungrouped_conversations.len(), 1);
+
+        db.delete_project(&project.id).unwrap();
+        let snap2 = db.list_sidebar(SortOrder::Recent).unwrap();
+        assert!(snap2.projects.is_empty());
+        assert_eq!(snap2.ungrouped_conversations.len(), 2);
+
+        // FTS5 global search + Turkish-aware in-conversation search
+        let hits = search_all_conversations(&db, "ownership", 20).unwrap();
+        assert!(!hits.is_empty());
+        let find_tr = find_in_conversation(&db, conv_id, "istanbul").unwrap();
+        assert_eq!(find_tr.total_matches, 1);
+    }
+
+    #[test]
+    fn test_all_8_export_formats_including_typst_pdf() {
+        let raw = neutral_full_backup_bytes();
+        let conv = parse_ai_studio_backup(&raw, Some("All_Formats_Test")).unwrap();
+
+        let formats = [
+            ExportFormat::Html,
+            ExportFormat::Pdf,
+            ExportFormat::Markdown,
+            ExportFormat::Txt,
+            ExportFormat::Json,
+            ExportFormat::Docx,
+            ExportFormat::Jsonl,
+            ExportFormat::Csv,
+        ];
+
+        for fmt in formats {
+            let opts = ExportOptions {
+                format: fmt,
+                theme: ExportTheme::AiStudioDark,
+                include_thoughts: true,
+                include_run_settings: true,
+                include_timestamps_and_tokens: true,
+                json_variant: JsonExportVariant::NormalizedPretty,
+            };
+            let bytes = export_conversation_to_bytes(&conv, Some(&raw), &opts).unwrap();
+            assert!(!bytes.is_empty(), "format {:?} produced empty output", fmt);
+            match fmt {
+                ExportFormat::Pdf => assert!(bytes.starts_with(b"%PDF-"), "PDF header missing"),
+                ExportFormat::Docx => assert!(bytes.starts_with(b"PK\x03\x04"), "DOCX zip header missing"),
+                ExportFormat::Html => {
+                    let s = String::from_utf8(bytes).unwrap();
+                    assert!(s.contains("<!doctype html>"));
+                    assert!(!s.contains("fonts.googleapis.com"));
+                }
+                _ => {}
+            }
+        }
+
+        // Batch directory + ZIP export check
+        let mut db = LibraryDb::open_in_memory().unwrap();
+        let outcome = db.insert_conversation(&conv, &raw, None).unwrap();
+        let id = match outcome {
+            ImportItemOutcome::Imported(id) => id,
+            _ => panic!("expected imported"),
+        };
+        let out_dir = TempDir::new().unwrap();
+        let res_dir = batch_export_to_dir(
+            &db,
+            std::slice::from_ref(&id),
+            out_dir.path().join("batch"),
+            &ExportOptions {
+                format: ExportFormat::Markdown,
+                ..Default::default()
+            },
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(res_dir.exported_count, 1);
+
+        let res_zip = batch_export_to_zip(
+            &db,
+            std::slice::from_ref(&id),
+            out_dir.path().join("batch.zip"),
+            &ExportOptions {
+                format: ExportFormat::Pdf,
+                ..Default::default()
+            },
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(res_zip.exported_count, 1);
+    }
+
+    #[test]
+    fn test_500_turn_pagination_and_pdf_benchmark() {
+        let mut chunks = Vec::with_capacity(500);
+        for i in 0..250 {
+            chunks.push(json!({
+                "role": "user",
+                "text": format!("Synthetic turn {i}: evaluate pagination throughput and Turkish text (çğıöşü).")
+            }));
+            chunks.push(json!({
+                "role": "model",
+                "text": format!("Synthetic response {i} with structured markdown and code.\n\n```rust\nlet turn_{i} = {i} * 2;\n```")
+            }));
+        }
+        let raw = serde_json::to_vec(&json!({ "chunkedPrompt": { "chunks": chunks } })).unwrap();
+        let conv = parse_ai_studio_backup(&raw, Some("Stress_500_Turns")).unwrap();
+        assert_eq!(conv.turns.len(), 500);
+
+        let mut db = LibraryDb::open_in_memory().unwrap();
+        let id = match db.insert_conversation(&conv, &raw, None).unwrap() {
+            ImportItemOutcome::Imported(id) => id,
+            _ => panic!("expected imported"),
+        };
+
+        let t0 = Instant::now();
+        let window = db.get_turn_window(&id, UiMode::AiStudio, 240, 25).unwrap();
+        let elapsed_window = t0.elapsed();
+        assert_eq!(window.len(), 25);
+        assert_eq!(window[0].turn_index, 240);
+        println!("500-turn window query (25 turns @ offset 240): {:?}", elapsed_window);
+
+        let t1 = Instant::now();
+        let pdf_bytes = export_conversation_to_bytes(
+            &conv,
+            None,
+            &ExportOptions {
+                format: ExportFormat::Pdf,
+                theme: ExportTheme::PrintClean,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let elapsed_pdf = t1.elapsed();
+        assert!(pdf_bytes.starts_with(b"%PDF-"));
+        assert!(pdf_bytes.len() > 20_000);
+        println!(
+            "500-turn embedded Typst PDF generated ({} bytes) in {:?}",
+            pdf_bytes.len(),
+            elapsed_pdf
+        );
+    }
+}

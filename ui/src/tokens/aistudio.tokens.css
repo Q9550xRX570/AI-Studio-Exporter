@@ -1,0 +1,171 @@
+/* ==========================================================================
+   Google AI Studio Interface Mode — Single Source of Truth Design Tokens
+   Supports both Dark (measured directly from attached 1920 reference)
+   and Light (Material 3 surface counterpart) themes.
+   ========================================================================== */
+
+:root[data-mode='ai_studio'] {
+  /* Fonts (measured live from aistudio.google.com HTML + bundled OFL-1.1) */
+  --font-sans: 'Google Sans Flex Variable', 'Google Sans Flex', 'Google Sans Text', 'Inter Variable'; /* source: canlı ölçüm (aistudio.google.com) */
+  --font-mono: 'Google Sans Code Variable', 'Google Sans Code', monospace; /* source: canlı ölçüm (aistudio.google.com) */
+
+  /* Typography scale */
+  --text-xs: 11px; /* source: ekran görüntüsünden ölçüm (bölüm etiketleri, zaman damgası) */
+  --text-sm: 12.5px; /* source: ekran görüntüsünden ölçüm (kenar çubuğu & Run settings) */
+  --text-base: 14px; /* source: ekran görüntüsünden ölçüm (sohbet akışı gövde metni) */
+  --text-md: 15px; /* source: ekran görüntüsünden ölçüm (sohbet başlığı & wordmark) */
+  --line-height-tight: 1.35; /* source: ekran görüntüsünden ölçüm */
+  --line-height-body: 1.62; /* source: ekran görüntüsünden ölçüm */
+  --line-height-code: 1.55; /* source: tahmin */
+  --letter-spacing-group: 0.08em; /* source: ekran görüntüsünden ölçüm (EXPLORE / MANAGE üst etiketleri) */
+  --font-weight-regular: 400; /* source: ekran görüntüsünden ölçüm */
+  --font-weight-medium: 500; /* source: ekran görüntüsünden ölçüm */
+  --font-weight-semibold: 600; /* source: ekran görüntüsünden ölçüm */
+
+  /* Geometry & Layout (measured from 1920 reference screenshot) */
+  --topbar-height: 48px; /* source: ekran görüntüsünden ölçüm */
+  --sidebar-width: 216px; /* source: ekran görüntüsünden ölçüm (115px * 1.875) */
+  --sidebar-collapsed-width: 56px; /* source: tahmin (daraltılmış ikon rayı) */
+  --right-panel-width: 294px; /* source: ekran görüntüsünden ölçüm ((1024-867) * 1.875) */
+  --stream-max-width: 980px; /* source: ekran görüntüsünden ölçüm (523px * 1.875) */
+  --turn-gap: 32px; /* source: ekran görüntüsünden ölçüm (turlar arası geniş boşluk) */
+  --user-pill-min-height: 40px; /* source: ekran görüntüsünden ölçüm (21px * 1.875) */
+  --prompt-box-min-height: 92px; /* source: ekran görüntüsünden ölçüm */
+
+  /* Radii */
+  --radius-sm: 6px; /* source: ekran görüntüsünden ölçüm */
+  --radius-md: 10px; /* source: ekran görüntüsünden ölçüm (sağ panel kartları) */
+  --radius-lg: 16px; /* source: ekran görüntüsünden ölçüm (alt mesaj/arama kutusu) */
+  --radius-user-pill: 20px; /* source: ekran görüntüsünden ölçüm (kullanıcı mesaj hapı) */
+  --radius-pill: 9999px; /* source: ekran görüntüsünden ölçüm */
+
+  /* Spacing */
+  --space-1: 4px; /* source: ekran görüntüsünden ölçüm */
+  --space-2: 8px; /* source: ekran görüntüsünden ölçüm */
+  --space-3: 12px; /* source: ekran görüntüsünden ölçüm */
+  --space-4: 16px; /* source: ekran görüntüsünden ölçüm */
+  --space-5: 20px; /* source: ekran görüntüsünden ölçüm */
+  --space-6: 24px; /* source: ekran görüntüsünden ölçüm */
+
+  /* Transitions */
+  --transition-fast: 120ms ease; /* source: tahmin */
+  --transition-panel: 180ms cubic-bezier(0.2, 0, 0, 1); /* source: tahmin */
+
+  /* Material Symbols axis settings (thin outline variant measured from screenshot) */
+  --icon-fill: 0; /* source: ekran görüntüsünden ölçüm */
+  --icon-wght: 300; /* source: ekran görüntüsünden ölçüm */
+  --icon-grad: 0; /* source: ekran görüntüsünden ölçüm */
+  --icon-opsz: 20; /* source: ekran görüntüsünden ölçüm */
+}
+
+/* Dark Theme (default — measured directly from attached image.png) */
+:root[data-mode='ai_studio'][data-theme='dark'] {
+  --bg-shell: #191919; /* source: ekran görüntüsünden ölçüm (sol kenar çubuğu) */
+  --bg-main-panel: #191919; /* source: ekran görüntüsünden ölçüm (ana alan) */
+  --bg-right-panel: #191919; /* source: ekran görüntüsünden ölçüm (Run settings paneli) */
+  --bg-surface-row: #2a2a2a; /* source: ekran görüntüsünden ölçüm (seçili kenar çubuğu satırı) */
+  --bg-surface-hover: #232323; /* source: ekran görüntüsünden ölçüm */
+  --bg-card: #1f1f1f; /* source: ekran görüntüsünden ölçüm (Model & System instructions kartı) */
+  --bg-user-bubble: #292a2c; /* source: ekran görüntüsünden ölçüm (sağa yaslı kullanıcı hapı) */
+  --bg-input: #252525; /* source: ekran görüntüsünden ölçüm (alt mesaj/arama kutusu) */
+  --bg-input-btn: #303134; /* source: ekran görüntüsünden ölçüm */
+  --bg-input-btn-hover: #3c3d41; /* source: tahmin */
+  --bg-thought-row: #1f1f1f; /* source: ekran görüntüsünden ölçüm */
+  --bg-code-block: #141414; /* source: tahmin (ana zeminden bir kademe koyu) */
+  --bg-code-header: #1e1e1e; /* source: tahmin */
+  --bg-modal: #202020; /* source: tahmin */
+  --bg-backdrop: rgba(0, 0, 0, 0.68); /* source: tahmin */
+  --bg-highlight-match: rgba(168, 199, 250, 0.22); /* source: tahmin */
+  --bg-highlight-active: rgba(168, 199, 250, 0.48); /* source: tahmin */
+
+  --border-subtle: #242424; /* source: ekran görüntüsünden ölçüm (dikey/yatay ince çizgiler) */
+  --border-card: #2c2c2c; /* source: ekran görüntüsünden ölçüm (Run settings kart kenarlığı) */
+  --border-input: #303030; /* source: ekran görüntüsünden ölçüm */
+  --border-focus: #5a5a5a; /* source: tahmin */
+
+  --text-primary: #f0f0f0; /* source: ekran görüntüsünden ölçüm (kalın metin & başlık) */
+  --text-body: #d4d4d4; /* source: ekran görüntüsünden ölçüm (model yanıt gövde metni) */
+  --text-secondary: #b8b8b8; /* source: ekran görüntüsünden ölçüm */
+  --text-muted: #8a8a8a; /* source: ekran görüntüsünden ölçüm (token sayacı, zaman damgası, alt etiketler) */
+  --text-placeholder: #7a7a7a; /* source: ekran görüntüsünden ölçüm */
+  --icon-primary: #c4c7c5; /* source: ekran görüntüsünden ölçüm */
+  --icon-muted: #8a8a8a; /* source: ekran görüntüsünden ölçüm */
+
+  --slider-track: #ababab; /* source: ekran görüntüsünden ölçüm (sıcaklık kaydırıcısı) */
+  --slider-track-bg: #3a3a3a; /* source: ekran görüntüsünden ölçüm */
+  --toggle-on-bg: #e3e3e3; /* source: ekran görüntüsünden ölçüm (aktif araç anahtarı) */
+  --toggle-on-knob: #191919; /* source: ekran görüntüsünden ölçüm */
+  --toggle-off-bg: #333333; /* source: ekran görüntüsünden ölçüm */
+  --toggle-off-knob: #7c7c7c; /* source: ekran görüntüsünden ölçüm */
+  --rail-tick: #424242; /* source: ekran görüntüsünden ölçüm (Turn rail çentikleri) */
+  --rail-tick-active: #c4c7c5; /* source: tahmin */
+  --accent-primary: #a8c7fa; /* source: tahmin (Material 3 dark primary) */
+  --danger-color: #f28b82; /* source: tahmin */
+
+  --tok-keyword: #c586c0; /* source: tahmin */
+  --tok-string: #ce9178; /* source: tahmin */
+  --tok-comment: #6a9955; /* source: tahmin */
+  --tok-constant: #b5cea8; /* source: tahmin */
+  --tok-entity: #dcdcaa; /* source: tahmin */
+  --tok-storage: #569cd6; /* source: tahmin */
+
+  --scrollbar-thumb: #333333; /* source: tahmin */
+  --scrollbar-thumb-hover: #4a4a4a; /* source: tahmin */
+  --scrollbar-track: transparent; /* source: ekran görüntüsünden ölçüm */
+}
+
+/* Light Theme (Material 3 clean counterpart for AI Studio Light mode) */
+:root[data-mode='ai_studio'][data-theme='light'] {
+  --bg-shell: #ffffff; /* source: tahmin (Material 3 AI Studio açık tema) */
+  --bg-main-panel: #ffffff; /* source: tahmin */
+  --bg-right-panel: #ffffff; /* source: tahmin */
+  --bg-surface-row: #e8eaed; /* source: tahmin */
+  --bg-surface-hover: #f1f3f4; /* source: tahmin */
+  --bg-card: #f8f9fa; /* source: tahmin */
+  --bg-user-bubble: #eef0f3; /* source: tahmin */
+  --bg-input: #f1f3f4; /* source: tahmin */
+  --bg-input-btn: #e0e3e7; /* source: tahmin */
+  --bg-input-btn-hover: #d2d6dc; /* source: tahmin */
+  --bg-thought-row: #f8f9fa; /* source: tahmin */
+  --bg-code-block: #f6f8fa; /* source: tahmin */
+  --bg-code-header: #eef1f4; /* source: tahmin */
+  --bg-modal: #ffffff; /* source: tahmin */
+  --bg-backdrop: rgba(15, 23, 42, 0.36); /* source: tahmin */
+  --bg-highlight-match: rgba(26, 115, 232, 0.16); /* source: tahmin */
+  --bg-highlight-active: rgba(26, 115, 232, 0.36); /* source: tahmin */
+
+  --border-subtle: #e1e3e1; /* source: tahmin */
+  --border-card: #dadce0; /* source: tahmin */
+  --border-input: #dadce0; /* source: tahmin */
+  --border-focus: #1a73e8; /* source: tahmin */
+
+  --text-primary: #111111; /* source: tahmin */
+  --text-body: #1f1f1f; /* source: tahmin */
+  --text-secondary: #444746; /* source: tahmin */
+  --text-muted: #5f6368; /* source: tahmin */
+  --text-placeholder: #747775; /* source: tahmin */
+  --icon-primary: #444746; /* source: tahmin */
+  --icon-muted: #5f6368; /* source: tahmin */
+
+  --slider-track: #1f1f1f; /* source: tahmin */
+  --slider-track-bg: #dadce0; /* source: tahmin */
+  --toggle-on-bg: #1f1f1f; /* source: tahmin */
+  --toggle-on-knob: #ffffff; /* source: tahmin */
+  --toggle-off-bg: #dadce0; /* source: tahmin */
+  --toggle-off-knob: #ffffff; /* source: tahmin */
+  --rail-tick: #c4c7c5; /* source: tahmin */
+  --rail-tick-active: #1f1f1f; /* source: tahmin */
+  --accent-primary: #1a73e8; /* source: tahmin */
+  --danger-color: #c5221f; /* source: tahmin */
+
+  --tok-keyword: #af00db; /* source: tahmin */
+  --tok-string: #a31515; /* source: tahmin */
+  --tok-comment: #008000; /* source: tahmin */
+  --tok-constant: #098658; /* source: tahmin */
+  --tok-entity: #795e26; /* source: tahmin */
+  --tok-storage: #0000ff; /* source: tahmin */
+
+  --scrollbar-thumb: #c4c7c5; /* source: tahmin */
+  --scrollbar-thumb-hover: #9aa0a6; /* source: tahmin */
+  --scrollbar-track: transparent; /* source: tahmin */
+}

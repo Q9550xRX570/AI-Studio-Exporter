@@ -1,0 +1,40 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/exporter-core",
+    "crates/exporter-cli",
+    "src-tauri",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[workspace.dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+sha2 = "0.10"
+rusqlite = { version = "0.32", features = ["bundled", "modern_sqlite"] }
+zstd = "0.13"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+walkdir = "2"
+rayon = "1.10"
+pulldown-cmark = { version = "0.12", default-features = false, features = ["html", "simd"] }
+ammonia = "4"
+syntect = { version = "5", default-features = false, features = ["default-fancy"] }
+docx-rs = "0.4"
+csv = "1.3"
+typst = "0.13"
+typst-pdf = "0.13"
+clap = { version = "4", features = ["derive"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"
