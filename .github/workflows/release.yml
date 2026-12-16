@@ -104,15 +104,27 @@ jobs:
           "$SDK_MGR" "ndk;27.2.12479018" "platforms;android-35" "build-tools;35.0.0"
           echo "NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> $GITHUB_ENV
       - run: npx --yes @tauri-apps/cli@2 android init --ci && npx --yes @tauri-apps/cli@2 android build --apk --target aarch64
+      - name: Align and sign Android APK
+        run: |
+          UNSIGNED_APK=$(find src-tauri/gen/android/app/build/outputs/apk -name "*release*.apk" | head -n 1)
+          echo "Signing: $UNSIGNED_APK"
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          keytool -genkeypair -v -keystore /tmp/test-release.jks -storepass aistudio123 -keypass aistudio123 \
+            -alias aistudio -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=AI Studio Exporter, OU=Dev, O=AI Studio Exporter, L=TR, S=TR, C=TR"
+          "$BUILD_TOOLS/zipalign" -v -p 4 "$UNSIGNED_APK" /tmp/aligned.apk
+          "$BUILD_TOOLS/apksigner" sign --ks /tmp/test-release.jks --ks-pass pass:aistudio123 \
+            --key-pass pass:aistudio123 --ks-key-alias aistudio \
+            --out AI-Studio-Exporter-arm64-signed.apk /tmp/aligned.apk
+          "$BUILD_TOOLS/apksigner" verify --verbose AI-Studio-Exporter-arm64-signed.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: ai-studio-exporter-android-apk
-          path: src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          name: ai-studio-exporter-android-apk-signed
+          path: AI-Studio-Exporter-arm64-signed.apk
       - if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          APK_FILES=$(find src-tauri/gen/android/app/build/outputs/apk -name "*.apk")
-          if [ -n "$APK_FILES" ]; then
-            gh release upload "${{ github.ref_name }}" $APK_FILES --clobber || true
-          fi
+          gh release view "${{ github.ref_name }}" >/dev/null 2>&1 || \
+            gh release create "${{ github.ref_name }}" --title "AI Studio Exporter ${{ github.ref_name }}" --notes "Native cross-platform test build." --prerelease
+          gh release upload "${{ github.ref_name }}" AI-Studio-Exporter-arm64-signed.apk --clobber
