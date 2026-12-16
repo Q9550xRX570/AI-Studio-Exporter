@@ -96,14 +96,14 @@ jobs:
           java-version: '21'
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
-      - run: npm --prefix ui ci && npm --prefix ui run build
+          targets: aarch64-linux-android
+      - run: npm --prefix ui ci && npm run build
       - run: |
           SDK_MGR=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -n 1)
           yes | "$SDK_MGR" --licenses >/dev/null || true
           "$SDK_MGR" "ndk;27.2.12479018" "platforms;android-35" "build-tools;35.0.0"
           echo "NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> $GITHUB_ENV
-      - run: npx --yes @tauri-apps/cli@2 android init --ci && npx --yes @tauri-apps/cli@2 android build --apk
+      - run: npx --yes @tauri-apps/cli@2 android init --ci && npx --yes @tauri-apps/cli@2 android build --apk --target aarch64
       - uses: actions/upload-artifact@v4
         with:
           name: ai-studio-exporter-android-apk

@@ -4,9 +4,9 @@
   "version": "0.1.0",
   "identifier": "com.aistudioexporter.viewer",
   "build": {
-    "beforeDevCommand": "npm --prefix ui run dev",
+    "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "node -e \"const fs=require('fs'),cp=require('child_process');const d=fs.existsSync('ui/package.json')?'ui':fs.existsSync('../ui/package.json')?'../ui':'.';cp.execSync('npm run build',{cwd:d,stdio:'inherit'});\"",
+    "beforeBuildCommand": "npm run build",
     "frontendDist": "../ui/dist"
   },
   "app": {

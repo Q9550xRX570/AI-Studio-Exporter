@@ -1,0 +1,9 @@
+{
+  "name": "ai-studio-exporter-root",
+  "private": true,
+  "scripts": {
+    "dev": "npm --prefix ui run dev",
+    "build": "npm --prefix ui run build",
+    "tauri": "tauri"
+  }
+}
