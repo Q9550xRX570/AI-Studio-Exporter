@@ -126,17 +126,18 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 16px;
+    padding: max(16px, env(safe-area-inset-top, 0px)) 16px max(16px, env(safe-area-inset-bottom, 0px));
     z-index: 110;
   }
 
   .dialog {
     width: 100%;
     max-width: 440px;
+    max-height: 100%;
+    overflow-y: auto;
     background: var(--bg-modal);
     border: 1px solid var(--border-input);
     border-radius: var(--radius-lg);
-    overflow: hidden;
   }
 
   .dialog-header {

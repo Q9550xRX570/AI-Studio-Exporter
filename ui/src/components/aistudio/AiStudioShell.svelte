@@ -1365,6 +1365,8 @@
       left: 0;
       z-index: 50;
       width: 260px;
+      padding-top: env(safe-area-inset-top, 0px);
+      padding-bottom: env(safe-area-inset-bottom, 0px);
       transform: translateX(-100%);
       transition: transform var(--transition-panel);
     }
@@ -1378,6 +1380,8 @@
       right: 0;
       z-index: 50;
       width: min(300px, 86vw);
+      padding-top: env(safe-area-inset-top, 0px);
+      padding-bottom: env(safe-area-inset-bottom, 0px);
       transform: translateX(100%);
       transition: transform var(--transition-panel);
     }

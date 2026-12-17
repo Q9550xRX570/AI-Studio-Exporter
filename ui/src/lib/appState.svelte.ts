@@ -318,6 +318,8 @@ class AppStore {
       }
     } else if (res.duplicates_skipped > 0) {
       this.showToast(`Skipped ${res.duplicates_skipped} duplicate backup(s)`);
+    } else if (res.errors.length > 0) {
+      this.showToast(res.errors[0]);
     } else {
       this.showToast('No valid AI Studio JSON backups found');
     }

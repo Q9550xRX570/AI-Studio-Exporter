@@ -497,4 +497,65 @@ mod tests {
             .unwrap();
         assert_eq!(ver, 1);
     }
+
+    #[test]
+    fn test_android_content_uri_filename_and_bytes_import() {
+        use crate::importer::{ImportSummary, filename_from_uri_or_path, import_bytes_into_summary};
+
+        assert_eq!(
+            filename_from_uri_or_path(
+                "content://com.android.externalstorage.documents/document/primary%3ADownload%2FMy%20AI%20Chat"
+            ),
+            "My AI Chat"
+        );
+        assert_eq!(
+            filename_from_uri_or_path(
+                "content://com.android.providers.downloads.documents/document/raw%3A%2Fstorage%2Femulated%2F0%2FDownload%2FSohbet_%C4%B0stanbul"
+            ),
+            "Sohbet_İstanbul"
+        );
+
+        let mut db = LibraryDb::open_in_memory().unwrap();
+        let mut summary = ImportSummary::default();
+        let mut processed = 0usize;
+
+        // Direct single JSON backup bytes (as read from Android content:// URI)
+        import_bytes_into_summary(
+            &mut db,
+            "My AI Chat",
+            &neutral_full_backup_bytes(),
+            None,
+            &mut summary,
+            &mut processed,
+            &mut |_| {},
+        );
+        assert_eq!(summary.imported, 1);
+        assert_eq!(summary.imported_ids.len(), 1);
+        assert_eq!(summary.duplicates_skipped, 0);
+
+        // ZIP archive bytes containing 1 duplicate + 1 new backup
+        let mut zip_buf = Vec::new();
+        {
+            let cursor = std::io::Cursor::new(&mut zip_buf);
+            let mut zw = zip::ZipWriter::new(cursor);
+            let opts = zip::write::SimpleFileOptions::default();
+            zw.start_file("Google AI Studio/Full_Dup", opts).unwrap();
+            zw.write_all(&neutral_full_backup_bytes()).unwrap();
+            zw.start_file("Google AI Studio/Minimal_New", opts).unwrap();
+            zw.write_all(&neutral_minimal_backup_bytes()).unwrap();
+            zw.finish().unwrap();
+        }
+        import_bytes_into_summary(
+            &mut db,
+            "archive.zip",
+            &zip_buf,
+            None,
+            &mut summary,
+            &mut processed,
+            &mut |_| {},
+        );
+        assert_eq!(summary.imported, 2);
+        assert_eq!(summary.duplicates_skipped, 1);
+        assert!(summary.errors.is_empty());
+    }
 }

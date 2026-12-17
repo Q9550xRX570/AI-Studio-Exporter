@@ -166,6 +166,7 @@ jobs:
       - name: Build Android APK (with retry on transient registry limits)
         run: |
           npx --yes @tauri-apps/cli@2 android init --ci
+          node scripts/patch-android-insets.mjs
           for attempt in 1 2 3; do
             echo "Android build attempt $attempt/3"
             if npx --yes @tauri-apps/cli@2 android build --apk --target aarch64; then

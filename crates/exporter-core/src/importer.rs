@@ -85,6 +85,165 @@ where
     Ok(summary)
 }
 
+/// Extracts a clean display filename from either a local path or an Android SAF `content://` URI
+/// (decoding UTF-8 percent escapes such as `primary%3ADownload%2FMy%20Chat`).
+pub fn filename_from_uri_or_path(raw: &str) -> String {
+    let without_query = raw.split(['?', '#']).next().unwrap_or(raw);
+    let decoded = percent_decode_utf8(without_query);
+    let last_slash = decoded
+        .rsplit(['/', '\\'])
+        .find(|seg| !seg.is_empty())
+        .unwrap_or("Untitled");
+    let after_colon = last_slash
+        .rsplit(':')
+        .find(|seg| !seg.is_empty())
+        .unwrap_or(last_slash);
+    let trimmed = after_colon.trim();
+    if trimmed.is_empty() {
+        "Untitled".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn percent_decode_utf8(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(hi), Some(lo)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2])) {
+                out.push((hi << 4) | lo);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn hex_val(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+/// Imports raw bytes (single backup JSON or `.zip` archive) directly into the library,
+/// updating an existing `ImportSummary` and reporting progress. Used on Android for
+/// Storage Access Framework `content://` URIs read through `tauri-plugin-fs`.
+pub fn import_bytes_into_summary<F>(
+    db: &mut LibraryDb,
+    filename: &str,
+    bytes: &[u8],
+    project_id: Option<&str>,
+    summary: &mut ImportSummary,
+    processed: &mut usize,
+    on_progress: &mut F,
+) where
+    F: FnMut(ImportProgress),
+{
+    if bytes.is_empty() || bytes.len() as u64 > MAX_SINGLE_BACKUP_BYTES {
+        summary.ignored_non_backups += 1;
+        return;
+    }
+
+    if bytes.starts_with(b"PK\x03\x04") {
+        let cursor = std::io::Cursor::new(bytes);
+        let mut archive = match ZipArchive::new(cursor) {
+            Ok(a) => a,
+            Err(e) => {
+                summary.errors.push(format!("{filename}: {e}"));
+                return;
+            }
+        };
+        let limit = archive.len().min(MAX_ZIP_ENTRIES);
+        for idx in 0..limit {
+            let entry = match archive.by_index(idx) {
+                Ok(e) => e,
+                Err(_) => continue,
+            };
+            if entry.is_dir() || entry.size() == 0 || entry.size() > MAX_SINGLE_BACKUP_BYTES {
+                continue;
+            }
+            let entry_path = Path::new(entry.name());
+            if is_hidden_or_system_file(entry_path) {
+                continue;
+            }
+            let entry_name = entry_path
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or(filename)
+                .to_string();
+
+            *processed += 1;
+            on_progress(ImportProgress {
+                current_file: entry_name.clone(),
+                processed: *processed,
+                imported: summary.imported,
+                skipped: summary.duplicates_skipped + summary.ignored_non_backups,
+            });
+
+            let mut buf = Vec::with_capacity(entry.size().min(4 * 1024 * 1024) as usize);
+            if entry
+                .take(MAX_SINGLE_BACKUP_BYTES)
+                .read_to_end(&mut buf)
+                .is_err()
+            {
+                summary.ignored_non_backups += 1;
+                continue;
+            }
+            if !looks_like_json_object(&buf) {
+                summary.ignored_non_backups += 1;
+                continue;
+            }
+            match parse_ai_studio_backup(&buf, Some(&entry_name)) {
+                Ok(conv) => match db.insert_conversation(&conv, &buf, project_id) {
+                    Ok(ImportItemOutcome::Imported(id)) => {
+                        summary.imported += 1;
+                        summary.imported_ids.push(id);
+                    }
+                    Ok(ImportItemOutcome::Duplicate) => summary.duplicates_skipped += 1,
+                    Ok(ImportItemOutcome::Ignored) => summary.ignored_non_backups += 1,
+                    Err(e) => summary.errors.push(format!("{entry_name}: {e}")),
+                },
+                Err(_) => summary.ignored_non_backups += 1,
+            }
+        }
+        return;
+    }
+
+    *processed += 1;
+    on_progress(ImportProgress {
+        current_file: filename.to_string(),
+        processed: *processed,
+        imported: summary.imported,
+        skipped: summary.duplicates_skipped + summary.ignored_non_backups,
+    });
+
+    if !looks_like_json_object(bytes) {
+        summary.ignored_non_backups += 1;
+        return;
+    }
+
+    match parse_ai_studio_backup(bytes, Some(filename)) {
+        Ok(conv) => match db.insert_conversation(&conv, bytes, project_id) {
+            Ok(ImportItemOutcome::Imported(id)) => {
+                summary.imported += 1;
+                summary.imported_ids.push(id);
+            }
+            Ok(ImportItemOutcome::Duplicate) => summary.duplicates_skipped += 1,
+            Ok(ImportItemOutcome::Ignored) => summary.ignored_non_backups += 1,
+            Err(e) => summary.errors.push(format!("{filename}: {e}")),
+        },
+        Err(_) => summary.ignored_non_backups += 1,
+    }
+}
+
 /// Imports raw bytes directly (used on Android when reading content:// URIs via SAF).
 pub fn import_bytes_into_db(
     db: &mut LibraryDb,
@@ -92,53 +251,24 @@ pub fn import_bytes_into_db(
     bytes: &[u8],
     project_id: Option<&str>,
 ) -> Result<ImportItemOutcome> {
-    if bytes.len() as u64 > MAX_SINGLE_BACKUP_BYTES {
-        return Ok(ImportItemOutcome::Ignored);
+    let mut summary = ImportSummary::default();
+    let mut processed = 0usize;
+    import_bytes_into_summary(
+        db,
+        filename,
+        bytes,
+        project_id,
+        &mut summary,
+        &mut processed,
+        &mut |_| {},
+    );
+    if let Some(id) = summary.imported_ids.into_iter().last() {
+        Ok(ImportItemOutcome::Imported(id))
+    } else if summary.duplicates_skipped > 0 {
+        Ok(ImportItemOutcome::Duplicate)
+    } else {
+        Ok(ImportItemOutcome::Ignored)
     }
-    if bytes.starts_with(b"PK\x03\x04") {
-        let cursor = std::io::Cursor::new(bytes);
-        let mut archive = ZipArchive::new(cursor)?;
-        let mut last_imported = None;
-        let limit = archive.len().min(MAX_ZIP_ENTRIES);
-        for i in 0..limit {
-            let file = match archive.by_index(i) {
-                Ok(f) => f,
-                Err(_) => continue,
-            };
-            if file.is_dir() || file.size() > MAX_SINGLE_BACKUP_BYTES {
-                continue;
-            }
-            let entry_name = Path::new(file.name())
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or(filename)
-                .to_string();
-            let mut buf = Vec::with_capacity(file.size().min(1024 * 1024) as usize);
-            if file.take(MAX_SINGLE_BACKUP_BYTES).read_to_end(&mut buf).is_err() {
-                continue;
-            }
-            if !looks_like_json_object(&buf) {
-                continue;
-            }
-            if let Ok(conv) = parse_ai_studio_backup(&buf, Some(&entry_name)) {
-                if let Ok(ImportItemOutcome::Imported(id)) =
-                    db.insert_conversation(&conv, &buf, project_id)
-                {
-                    last_imported = Some(id);
-                }
-            }
-        }
-        return Ok(match last_imported {
-            Some(id) => ImportItemOutcome::Imported(id),
-            None => ImportItemOutcome::Duplicate,
-        });
-    }
-
-    if !looks_like_json_object(bytes) {
-        return Ok(ImportItemOutcome::Ignored);
-    }
-    let conv = parse_ai_studio_backup(bytes, Some(filename))?;
-    db.insert_conversation(&conv, bytes, project_id)
 }
 
 fn process_single_file<F>(

@@ -3,19 +3,25 @@ use exporter_core::db::{
 };
 use exporter_core::exporters::{
     BatchExportResult, ExportOptions, ExportProgress, batch_export_to_dir, batch_export_to_zip,
-    export_conversation_to_file,
+    export_conversation_to_bytes, export_conversation_to_file,
 };
-use exporter_core::importer::{ImportProgress, ImportSummary, import_bytes_into_db, import_paths_into_db};
+use exporter_core::importer::{
+    ImportProgress, ImportSummary, filename_from_uri_or_path, import_bytes_into_db,
+    import_bytes_into_summary, import_paths_into_db,
+};
 use exporter_core::mapping::{MappedTurnVm, UiMode};
 use exporter_core::search::{
     ConversationFindResult, GlobalSearchHit, find_in_conversation, search_all_conversations,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::str::FromStr;
 use std::sync::Mutex;
 use tauri::ipc::Channel;
-use tauri::{Manager, State};
+use tauri::{AppHandle, Manager, State};
+use tauri_plugin_fs::{FilePath, FsExt, OpenOptions};
 
 pub struct AppState {
     db: Mutex<LibraryDb>,
@@ -41,6 +47,24 @@ fn map_err<E: std::fmt::Display>(e: E) -> String {
     e.to_string()
 }
 
+fn write_bytes_to_content_uri(app: &AppHandle, uri: &str, bytes: &[u8]) -> Result<(), String> {
+    let Ok(file_path) = FilePath::from_str(uri);
+    let mut trunc_opts = OpenOptions::new();
+    trunc_opts.write(true).truncate(true).create(true);
+    let mut file = app
+        .fs()
+        .open(file_path.clone(), trunc_opts)
+        .or_else(|_| {
+            let mut write_opts = OpenOptions::new();
+            write_opts.write(true).create(true);
+            app.fs().open(file_path, write_opts)
+        })
+        .map_err(map_err)?;
+    file.write_all(bytes).map_err(map_err)?;
+    file.flush().map_err(map_err)?;
+    Ok(())
+}
+
 #[tauri::command]
 fn get_settings(state: State<'_, AppState>) -> Result<HashMap<String, String>, String> {
     let db = state.db.lock().map_err(map_err)?;
@@ -64,17 +88,70 @@ fn list_sidebar_state(
 
 #[tauri::command]
 fn import_paths(
+    app: AppHandle,
     state: State<'_, AppState>,
     paths: Vec<String>,
     project_id: Option<String>,
     on_progress: Channel<ImportProgress>,
 ) -> Result<ImportSummary, String> {
     let mut db = state.db.lock().map_err(map_err)?;
-    let path_bufs: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
-    import_paths_into_db(&mut db, &path_bufs, project_id.as_deref(), |progress| {
-        let _ = on_progress.send(progress);
-    })
-    .map_err(map_err)
+    let mut local_paths: Vec<PathBuf> = Vec::new();
+    let mut uri_paths: Vec<String> = Vec::new();
+
+    for raw in paths {
+        if raw.starts_with("content://") {
+            uri_paths.push(raw);
+        } else if raw.starts_with("file://") {
+            let Ok(fp) = FilePath::from_str(&raw);
+            if let Ok(local) = fp.into_path() {
+                if local.exists() {
+                    local_paths.push(local);
+                    continue;
+                }
+            }
+            uri_paths.push(raw);
+        } else if Path::new(&raw).exists() {
+            local_paths.push(PathBuf::from(raw));
+        } else {
+            uri_paths.push(raw);
+        }
+    }
+
+    let mut summary = if local_paths.is_empty() {
+        ImportSummary::default()
+    } else {
+        import_paths_into_db(&mut db, &local_paths, project_id.as_deref(), |progress| {
+            let _ = on_progress.send(progress);
+        })
+        .map_err(map_err)?
+    };
+
+    let mut processed =
+        summary.imported + summary.duplicates_skipped + summary.ignored_non_backups;
+    for raw_uri in uri_paths {
+        let filename = filename_from_uri_or_path(&raw_uri);
+        let Ok(file_path) = FilePath::from_str(&raw_uri);
+        match app.fs().read(file_path) {
+            Ok(bytes) => {
+                import_bytes_into_summary(
+                    &mut db,
+                    &filename,
+                    &bytes,
+                    project_id.as_deref(),
+                    &mut summary,
+                    &mut processed,
+                    &mut |progress| {
+                        let _ = on_progress.send(progress);
+                    },
+                );
+            }
+            Err(e) => {
+                summary.errors.push(format!("{filename}: {e}"));
+            }
+        }
+    }
+
+    Ok(summary)
 }
 
 #[tauri::command]
@@ -199,10 +276,21 @@ fn delete_conversation(state: State<'_, AppState>, conv_id: String) -> Result<()
 
 #[tauri::command]
 fn export_single(
+    app: AppHandle,
     state: State<'_, AppState>,
     req: SingleExportRequest,
 ) -> Result<String, String> {
     let db = state.db.lock().map_err(map_err)?;
+    if req.destination.starts_with("content://") {
+        let conv = db
+            .load_full_conversation(&req.conversation_id)
+            .map_err(map_err)?;
+        let raw = db.load_raw_json(&req.conversation_id).ok();
+        let bytes = export_conversation_to_bytes(&conv, raw.as_deref(), &req.options)
+            .map_err(map_err)?;
+        write_bytes_to_content_uri(&app, &req.destination, &bytes)?;
+        return Ok(req.destination);
+    }
     let path = export_conversation_to_file(&db, &req.conversation_id, &req.destination, &req.options)
         .map_err(map_err)?;
     Ok(path.to_string_lossy().to_string())
@@ -210,6 +298,7 @@ fn export_single(
 
 #[tauri::command]
 fn export_batch(
+    app: AppHandle,
     state: State<'_, AppState>,
     req: BatchExportRequest,
     on_progress: Channel<ExportProgress>,
@@ -221,6 +310,28 @@ fn export_batch(
             .list_conversation_ids_for_project(req.project_id.as_deref())
             .map_err(map_err)?,
     };
+
+    if req.as_zip && req.destination.starts_with("content://") {
+        let cache_dir = app
+            .path()
+            .app_cache_dir()
+            .unwrap_or_else(|_| std::env::temp_dir());
+        std::fs::create_dir_all(&cache_dir).map_err(map_err)?;
+        let ts = chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0);
+        let tmp_zip = cache_dir.join(format!("export-{ts}.zip"));
+        let res = batch_export_to_zip(&db, &ids, &tmp_zip, &req.options, |progress| {
+            let _ = on_progress.send(progress);
+        })
+        .map_err(map_err)?;
+        let zip_bytes = std::fs::read(&tmp_zip).map_err(map_err)?;
+        let _ = std::fs::remove_file(&tmp_zip);
+        write_bytes_to_content_uri(&app, &req.destination, &zip_bytes)?;
+        return Ok(BatchExportResult {
+            exported_count: res.exported_count,
+            output_paths: vec![req.destination],
+            errors: res.errors,
+        });
+    }
 
     if req.as_zip {
         batch_export_to_zip(&db, &ids, &req.destination, &req.options, |progress| {

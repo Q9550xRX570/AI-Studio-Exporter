@@ -1027,8 +1027,8 @@
   @media (max-width: 767px) {
     .ag-sidebar {
       position: fixed;
-      top: var(--topbar-height);
-      bottom: 0;
+      top: calc(var(--topbar-height) + env(safe-area-inset-top, 0px));
+      bottom: env(safe-area-inset-bottom, 0px);
       left: 0;
       z-index: 50;
       border-right: 1px solid var(--border-subtle);
@@ -1041,7 +1041,7 @@
     .ag-mobile-backdrop {
       display: block;
       position: fixed;
-      inset: var(--topbar-height) 0 0 0;
+      inset: calc(var(--topbar-height) + env(safe-area-inset-top, 0px)) 0 env(safe-area-inset-bottom, 0px) 0;
       background: var(--bg-backdrop);
       z-index: 40;
     }

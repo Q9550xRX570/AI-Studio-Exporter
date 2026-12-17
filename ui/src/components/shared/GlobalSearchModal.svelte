@@ -144,7 +144,7 @@
     display: flex;
     align-items: flex-start;
     justify-content: center;
-    padding: 84px 16px 24px;
+    padding: max(64px, env(safe-area-inset-top, 0px) + 16px) 16px max(24px, env(safe-area-inset-bottom, 0px));
     z-index: 100;
   }
 
