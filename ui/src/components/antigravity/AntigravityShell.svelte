@@ -339,15 +339,6 @@
               >
                 <AgIcon name="plus" size={13} />
               </button>
-              <button
-                type="button"
-                class="icon-btn ag-mini-btn"
-                title={app.sortOrder === 'recent' ? app.t.sortRecent : app.t.sortName}
-                aria-label="Toggle sort order"
-                onclick={() => app.toggleSortOrder()}
-              >
-                <AgIcon name="filter" size={13} />
-              </button>
             </div>
           </div>
 
@@ -528,7 +519,9 @@
           <div class="ag-find-footer">
             <div class="ag-find-left">
               {#if app.activeConvMeta?.model_id}
-                <span class="ag-model-label">{app.activeConvMeta.model_id}</span>
+                <span class="ag-model-label" title={app.activeConvMeta.model_id}>
+                  {app.activeConvMeta.model_display_name ?? app.activeConvMeta.model_id}
+                </span>
               {/if}
             </div>
             <div class="ag-find-right">

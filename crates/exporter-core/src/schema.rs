@@ -15,7 +15,6 @@ pub struct ToolState {
     pub key: String,
     pub label: String,
     pub enabled: bool,
-    pub source_label: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -27,6 +26,8 @@ pub struct SafetySetting {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NormalizedRunSettings {
     pub model: Option<String>,
+    #[serde(default)]
+    pub model_display_name: Option<String>,
     pub temperature: Option<f64>,
     pub top_p: Option<f64>,
     pub top_k: Option<i64>,
@@ -50,7 +51,7 @@ impl NormalizedRunSettings {
             && self.thinking_budget.is_none()
             && self.response_mime_type.is_none()
             && self.media_resolution.is_none()
-            && self.tools.is_empty()
+            && self.tools.iter().all(|t| !t.enabled)
             && self.safety_settings.is_empty()
     }
 }
@@ -261,6 +262,8 @@ pub struct NormalizedConversation {
     pub created_at: Option<String>,
     pub updated_at: Option<String>,
     pub model_id: Option<String>,
+    #[serde(default)]
+    pub model_display_name: Option<String>,
     pub total_tokens: Option<u64>,
     pub system_instruction: Option<String>,
     pub run_settings: Option<NormalizedRunSettings>,
@@ -326,6 +329,10 @@ fn parse_run_settings(root: &Value) -> Option<NormalizedRunSettings> {
         .and_then(Value::as_str)
         .map(clean_model_id)
         .filter(|s| !s.is_empty());
+    let model_display_name = model
+        .as_deref()
+        .map(crate::models::display_name_for_model)
+        .filter(|s| !s.is_empty());
     let temperature = rs.get("temperature").and_then(Value::as_f64);
     let top_p = rs.get("topP").and_then(Value::as_f64);
     let top_k = rs.get("topK").and_then(Value::as_i64);
@@ -339,9 +346,8 @@ fn parse_run_settings(root: &Value) -> Option<NormalizedRunSettings> {
     let media_resolution = rs
         .get("mediaResolution")
         .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(ToString::to_string);
+        .map(format_enum_label)
+        .filter(|s| !s.is_empty());
 
     let thinking_level = rs
         .get("thinkingLevel")
@@ -370,14 +376,12 @@ fn parse_run_settings(root: &Value) -> Option<NormalizedRunSettings> {
             key: "structured_outputs".into(),
             label: "Structured outputs".into(),
             enabled,
-            source_label: None,
         });
     } else if rs.get("responseSchema").is_some() {
         tools.push(ToolState {
             key: "structured_outputs".into(),
             label: "Structured outputs".into(),
             enabled: true,
-            source_label: None,
         });
     }
     if let Some(enabled) = rs.get("enableCodeExecution").and_then(Value::as_bool) {
@@ -385,7 +389,6 @@ fn parse_run_settings(root: &Value) -> Option<NormalizedRunSettings> {
             key: "code_execution".into(),
             label: "Code execution".into(),
             enabled,
-            source_label: None,
         });
     }
     if let Some(enabled) = rs.get("functionDeclarations").map(|v| {
@@ -395,7 +398,6 @@ fn parse_run_settings(root: &Value) -> Option<NormalizedRunSettings> {
             key: "function_calling".into(),
             label: "Function calling".into(),
             enabled,
-            source_label: None,
         });
     }
     if let Some(enabled) = rs.get("enableSearchAsATool").and_then(Value::as_bool) {
@@ -403,7 +405,6 @@ fn parse_run_settings(root: &Value) -> Option<NormalizedRunSettings> {
             key: "web_search".into(),
             label: "Grounding with Web Search".into(),
             enabled,
-            source_label: enabled.then(|| "Web Search".to_string()),
         });
     }
     if let Some(enabled) = rs.get("enableGoogleMaps").and_then(Value::as_bool) {
@@ -411,7 +412,6 @@ fn parse_run_settings(root: &Value) -> Option<NormalizedRunSettings> {
             key: "maps_grounding".into(),
             label: "Grounding with Maps".into(),
             enabled,
-            source_label: None,
         });
     }
     if let Some(enabled) = rs.get("enableBrowseAsATool").and_then(Value::as_bool) {
@@ -419,7 +419,6 @@ fn parse_run_settings(root: &Value) -> Option<NormalizedRunSettings> {
             key: "url_context".into(),
             label: "URL context".into(),
             enabled,
-            source_label: None,
         });
     }
 
@@ -440,6 +439,7 @@ fn parse_run_settings(root: &Value) -> Option<NormalizedRunSettings> {
 
     let settings = NormalizedRunSettings {
         model,
+        model_display_name,
         temperature,
         top_p,
         top_k,
@@ -455,11 +455,15 @@ fn parse_run_settings(root: &Value) -> Option<NormalizedRunSettings> {
     (!settings.is_empty()).then_some(settings)
 }
 
-fn format_enum_label(raw: &str) -> String {
-    let cleaned = raw
+pub fn format_enum_label(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let cleaned = trimmed
         .strip_prefix("HARM_CATEGORY_")
-        .or_else(|| raw.strip_prefix("BLOCK_"))
-        .unwrap_or(raw);
+        .or_else(|| trimmed.strip_prefix("BLOCK_"))
+        .or_else(|| trimmed.strip_prefix("THINKING_LEVEL_"))
+        .or_else(|| trimmed.strip_prefix("THINKING_"))
+        .or_else(|| trimmed.strip_prefix("MEDIA_RESOLUTION_"))
+        .unwrap_or(trimmed);
     let lower = cleaned.to_lowercase().replace('_', " ");
     let mut chars = lower.chars();
     match chars.next() {
@@ -631,8 +635,13 @@ fn extract_chunk_into_turn(chunk: &Value, turn: &mut NormalizedTurn) {
     }
 
     // Handle parts[] when present; avoid duplicating top-level text if parts already carries it.
+    // Consecutive text parts inside a single chunk are SSE stream tokens and MUST be concatenated
+    // directly with push_str (no separator). Only separate chunks receive "\n\n" via push_or_append_markdown.
     let mut handled_parts_text = false;
     if let Some(parts) = chunk.get("parts").and_then(Value::as_array) {
+        let mut chunk_answer_buf = String::new();
+        let mut chunk_thought_buf = String::new();
+
         for part in parts {
             let part_is_thought = is_thought_chunk
                 || part.get("thought").and_then(Value::as_bool).unwrap_or(false);
@@ -640,12 +649,39 @@ fn extract_chunk_into_turn(chunk: &Value, turn: &mut NormalizedTurn) {
                 if !text.is_empty() {
                     handled_parts_text = true;
                     if part_is_thought {
-                        turn.thought_blocks.push(text.to_string());
+                        chunk_thought_buf.push_str(text);
                     } else {
-                        push_or_append_markdown(&mut turn.content_blocks, text);
+                        chunk_answer_buf.push_str(text);
                     }
                 }
             }
+
+            let has_non_text_block = part
+                .get("executableCode")
+                .and_then(Value::as_object)
+                .is_some()
+                || part
+                    .get("codeExecutionResult")
+                    .and_then(Value::as_object)
+                    .is_some()
+                || part
+                    .get("functionCall")
+                    .and_then(Value::as_object)
+                    .is_some()
+                || part
+                    .get("functionResponse")
+                    .and_then(Value::as_object)
+                    .is_some()
+                || part
+                    .get("inlineData")
+                    .and_then(Value::as_object)
+                    .is_some();
+
+            if has_non_text_block && !chunk_answer_buf.is_empty() {
+                push_or_append_markdown(&mut turn.content_blocks, &chunk_answer_buf);
+                chunk_answer_buf.clear();
+            }
+
             if let Some(exec) = part.get("executableCode").and_then(Value::as_object) {
                 if let Some(code) = exec.get("code").and_then(Value::as_str) {
                     turn.content_blocks.push(ContentBlock::CodeExecution {
@@ -738,6 +774,13 @@ fn extract_chunk_into_turn(chunk: &Value, turn: &mut NormalizedTurn) {
                 });
             }
         }
+
+        if !chunk_thought_buf.is_empty() {
+            turn.thought_blocks.push(chunk_thought_buf);
+        }
+        if !chunk_answer_buf.is_empty() {
+            push_or_append_markdown(&mut turn.content_blocks, &chunk_answer_buf);
+        }
     }
 
     if !handled_parts_text {
@@ -805,6 +848,15 @@ pub fn parse_ai_studio_backup(
     let sha256 = compute_sha256(raw_bytes);
     let run_settings = parse_run_settings(&root);
     let model_id = run_settings.as_ref().and_then(|rs| rs.model.clone());
+    let model_display_name = run_settings
+        .as_ref()
+        .and_then(|rs| rs.model_display_name.clone())
+        .or_else(|| {
+            model_id
+                .as_deref()
+                .map(crate::models::display_name_for_model)
+                .filter(|s| !s.is_empty())
+        });
     let system_instruction = extract_system_instruction(&root);
 
     let mut turns: Vec<NormalizedTurn> = Vec::new();
@@ -923,6 +975,7 @@ pub fn parse_ai_studio_backup(
         created_at: first_ts,
         updated_at: last_ts,
         model_id,
+        model_display_name,
         total_tokens,
         system_instruction,
         run_settings,

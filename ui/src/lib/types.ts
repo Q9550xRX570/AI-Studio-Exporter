@@ -35,7 +35,6 @@ export interface ToolState {
   key: string;
   label: string;
   enabled: boolean;
-  source_label: string | null;
 }
 
 export interface SafetySetting {
@@ -45,6 +44,7 @@ export interface SafetySetting {
 
 export interface NormalizedRunSettings {
   model: string | null;
+  model_display_name: string | null;
   temperature: number | null;
   top_p: number | null;
   top_k: number | null;
@@ -68,6 +68,7 @@ export interface ConversationMeta {
   project_id: string | null;
   title: string;
   model_id: string | null;
+  model_display_name: string | null;
   total_tokens: number | null;
   turn_count: number;
   created_at: string | null;

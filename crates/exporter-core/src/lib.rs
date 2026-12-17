@@ -4,6 +4,7 @@ pub mod exporters;
 pub mod importer;
 pub mod mapping;
 pub mod markdown;
+pub mod models;
 pub mod search;
 pub mod schema;
 
@@ -289,5 +290,211 @@ mod tests {
             pdf_bytes.len(),
             elapsed_pdf
         );
+    }
+
+    #[test]
+    fn test_streaming_parts_concatenation_without_midword_splits() {
+        let payload = json!({
+            "runSettings": {
+                "model": "models/gemini-4-argon",
+                "thinkingLevel": "THINKING_HIGH"
+            },
+            "chunkedPrompt": {
+                "chunks": [
+                    {
+                        "role": "user",
+                        "parts": [
+                            { "text": "Birinci " },
+                            { "text": "parça" }
+                        ]
+                    },
+                    {
+                        "role": "user",
+                        "text": "İkinci ayrı chunk."
+                    },
+                    {
+                        "role": "model",
+                        "isThought": true,
+                        "parts": [
+                            { "text": "Ön", "thought": true },
+                            { "text": "ce dü", "thought": true },
+                            { "text": "şünelim.", "thought": true }
+                        ]
+                    },
+                    {
+                        "role": "model",
+                        "parts": [
+                            { "text": "Aç" },
+                            { "text": "ıkçası " },
+                            { "text": "**1. \"" },
+                            { "text": "Öncü\"**" },
+                            { "text": " ve S" },
+                            { "text": "öylediğin harika." }
+                        ]
+                    }
+                ]
+            }
+        });
+        let raw = serde_json::to_vec(&payload).unwrap();
+        let conv = parse_ai_studio_backup(&raw, Some("Streaming_Parts_Test")).unwrap();
+        assert_eq!(conv.turns.len(), 2);
+
+        // Two distinct user chunks should be separated by "\n\n", while parts within a chunk join directly
+        let user_md = conv.turns[0].to_markdown(false);
+        assert_eq!(user_md, "Birinci parça\n\nİkinci ayrı chunk.");
+
+        // Streaming thought parts inside one chunk join directly into a single thought block
+        assert_eq!(conv.turns[1].thought_blocks, vec!["Önce düşünelim."]);
+
+        // Streaming answer parts inside one chunk join directly without breaking words or bold syntax
+        let model_md = conv.turns[1].to_markdown(false);
+        assert_eq!(
+            model_md,
+            "Açıkçası **1. \"Öncü\"** ve Söylediğin harika."
+        );
+        assert!(!model_md.contains("Aç\n\nıkçası"));
+        assert!(!model_md.contains("S\n\nöylediğin"));
+
+        // Verify Markdown -> HTML renders the bold span intact
+        let vm = crate::mapping::map_turn_for_mode(&conv.turns[1], UiMode::AiStudio);
+        let html = match &vm.blocks[0] {
+            crate::mapping::MappedBlockVm::MarkdownHtml { html, .. } => html.as_str(),
+            other => panic!("expected MarkdownHtml, got {other:?}"),
+        };
+        assert!(
+            html.contains("<strong>1. &quot;Öncü&quot;</strong>")
+                || html.contains("<strong>1. \"Öncü\"</strong>"),
+            "bold formatting broke in HTML: {html}"
+        );
+    }
+
+    #[test]
+    fn test_model_catalog_and_enum_label_formatting() {
+        use crate::models::display_name_for_model;
+        use crate::schema::format_enum_label;
+
+        assert_eq!(display_name_for_model("gemini-4-argon"), "Gemini 4 Argon");
+        assert_eq!(
+            display_name_for_model("models/gemini-4-argon"),
+            "Gemini 4 Argon"
+        );
+        assert_eq!(
+            display_name_for_model("gemini-3-flash-preview"),
+            "Gemini 3 Flash Preview"
+        );
+        assert_eq!(
+            display_name_for_model("gemini-2.5-flash-lite"),
+            "Gemini 2.5 Flash-Lite"
+        );
+        assert_eq!(
+            display_name_for_model("gemma-3-27b-it"),
+            "Gemma 3 27B IT"
+        );
+        assert_eq!(
+            display_name_for_model("learnlm-2.0-flash-experimental"),
+            "LearnLM 2.0 Flash Experimental"
+        );
+        assert_eq!(
+            display_name_for_model("models/gemini-5-krypton-flash-lite-preview"),
+            "Gemini 5 Krypton Flash-Lite Preview"
+        );
+
+        assert_eq!(format_enum_label("THINKING_HIGH"), "High");
+        assert_eq!(format_enum_label("THINKING_LEVEL_MINIMAL"), "Minimal");
+        assert_eq!(format_enum_label("HARM_CATEGORY_HATE_SPEECH"), "Hate speech");
+        assert_eq!(format_enum_label("BLOCK_NONE"), "None");
+        assert_eq!(format_enum_label("MEDIA_RESOLUTION_MEDIUM"), "Medium");
+    }
+
+    #[test]
+    fn test_sqlite_user_version_auto_repair_migration() {
+        let dir = TempDir::new().unwrap();
+        let db_path = dir.path().join("legacy_library.sqlite3");
+
+        let raw_payload = json!({
+            "runSettings": {
+                "model": "models/gemini-4-argon",
+                "thinkingLevel": "THINKING_HIGH",
+                "enableSearchAsATool": true
+            },
+            "chunkedPrompt": {
+                "chunks": [
+                    { "role": "user", "text": "Kısa bir özet yazar mısın?" },
+                    {
+                        "role": "model",
+                        "parts": [
+                            { "text": "Aç" },
+                            { "text": "ıkçası " },
+                            { "text": "**1. \"" },
+                            { "text": "Öncü\"**" }
+                        ]
+                    }
+                ]
+            }
+        });
+        let raw_bytes = serde_json::to_vec(&raw_payload).unwrap();
+
+        // First insert normally, then simulate a corrupted v0 database with broken split text & custom title
+        let conv_id = {
+            let mut db = LibraryDb::open(&db_path).unwrap();
+            let parsed = parse_ai_studio_backup(&raw_bytes, Some("Legacy_Chat")).unwrap();
+            let id = match db.insert_conversation(&parsed, &raw_bytes, None).unwrap() {
+                ImportItemOutcome::Imported(id) => id,
+                _ => panic!("expected imported"),
+            };
+            db.rename_conversation(&id, "Kullanıcının Özel Başlığı").unwrap();
+            id
+        };
+
+        // Corrupt the stored turn payload & plain_text and reset user_version to 0
+        {
+            let conn = rusqlite::Connection::open(&db_path).unwrap();
+            let broken_turn = json!({
+                "turn_index": 1,
+                "role": "model",
+                "thought_blocks": [],
+                "content_blocks": [{ "kind": "markdown_text", "text": "Aç\n\nıkçası \n\n**1. \"\n\nÖncü\"**" }],
+                "token_count": null,
+                "timestamp": null,
+                "finish_reason": null,
+                "estimated_height": 120
+            });
+            conn.execute(
+                "UPDATE turns SET payload_json = ?1, plain_text = ?2 WHERE conversation_id = ?3 AND turn_index = 1",
+                rusqlite::params![broken_turn.to_string(), "Aç\n\nıkçası", conv_id],
+            )
+            .unwrap();
+            conn.execute(
+                "UPDATE turns_fts SET plain_text = ?1 WHERE conversation_id = ?2 AND turn_index = 1",
+                rusqlite::params!["Aç\n\nıkçası", conv_id],
+            )
+            .unwrap();
+            conn.execute_batch("PRAGMA user_version = 0;").unwrap();
+        }
+
+        // Reopen with LibraryDb::open -> must automatically repair from raw_json_zstd and bump user_version = 1
+        let reopened = LibraryDb::open(&db_path).unwrap();
+        let meta = reopened.get_conversation_meta(&conv_id).unwrap();
+        assert_eq!(meta.title, "Kullanıcının Özel Başlığı");
+        assert_eq!(meta.model_id.as_deref(), Some("gemini-4-argon"));
+        assert_eq!(meta.model_display_name.as_deref(), Some("Gemini 4 Argon"));
+        let rs = meta.run_settings.expect("run_settings should be present");
+        assert_eq!(rs.model_display_name.as_deref(), Some("Gemini 4 Argon"));
+        assert_eq!(rs.thinking_level.as_deref(), Some("High"));
+
+        let repaired_md = reopened.get_turn_markdown(&conv_id, 1, false).unwrap();
+        assert_eq!(repaired_md, "Açıkçası **1. \"Öncü\"**");
+
+        // FTS5 index must also be repaired so searching the stitched word succeeds
+        let hits = search_all_conversations(&reopened, "Açıkçası", 10).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].conversation_id, conv_id);
+
+        // Confirm PRAGMA user_version == 1
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        let ver: i64 = conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(ver, 1);
     }
 }

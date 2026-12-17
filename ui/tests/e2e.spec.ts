@@ -83,7 +83,8 @@ test.describe('AI Studio Exporter — Cross-Engine UI & Functional Verification'
     await expect(page.locator('.ag-active-title')).toHaveText(
       'Memory Layout & Pagination Benchmark',
     );
-    await expect(page.locator('.ag-model-label')).toHaveText('sample-flash-preview');
+    await expect(page.locator('.ag-model-label')).toHaveText('Sample Flash Preview');
+    await expect(page.locator('.ag-model-label')).toHaveAttribute('title', 'sample-flash-preview');
     if (engine === 'chromium') {
       await page.screenshot({ path: path.join(ARTIFACT_DIR, 'antigravity_open_1920.png') });
     }

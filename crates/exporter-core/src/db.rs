@@ -62,6 +62,7 @@ pub struct ConversationMeta {
     pub project_id: Option<String>,
     pub title: String,
     pub model_id: Option<String>,
+    pub model_display_name: Option<String>,
     pub total_tokens: Option<u64>,
     pub turn_count: u32,
     pub created_at: Option<String>,
@@ -81,14 +82,14 @@ impl LibraryDb {
             std::fs::create_dir_all(parent)?;
         }
         let conn = Connection::open(path)?;
-        let db = Self { conn };
+        let mut db = Self { conn };
         db.init_pragmas_and_schema()?;
         Ok(db)
     }
 
     pub fn open_in_memory() -> Result<Self> {
         let conn = Connection::open_in_memory()?;
-        let db = Self { conn };
+        let mut db = Self { conn };
         db.init_pragmas_and_schema()?;
         Ok(db)
     }
@@ -97,7 +98,7 @@ impl LibraryDb {
         &self.conn
     }
 
-    fn init_pragmas_and_schema(&self) -> Result<()> {
+    fn init_pragmas_and_schema(&mut self) -> Result<()> {
         self.conn.execute_batch(
             "
             PRAGMA journal_mode = WAL;
@@ -158,6 +159,119 @@ impl LibraryDb {
             );
             ",
         )?;
+        self.migrate_user_version()?;
+        Ok(())
+    }
+
+    /// Automatic schema/data repair migration.
+    /// Version 0 -> 1: Re-parses every stored conversation from lossless `raw_json_zstd`
+    /// so previously split SSE `parts[]` turns, FTS5 rows, and `run_settings_json` are
+    /// atomically repaired without requiring re-import.
+    fn migrate_user_version(&mut self) -> Result<()> {
+        let user_version: i64 = self
+            .conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if user_version >= 1 {
+            return Ok(());
+        }
+
+        let rows: Vec<(String, String, Option<String>, Vec<u8>)> = {
+            let mut stmt = self.conn.prepare(
+                "SELECT id, title, source_filename, raw_json_zstd FROM conversations",
+            )?;
+            let mapped = stmt.query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, Option<String>>(2)?,
+                    r.get::<_, Vec<u8>>(3)?,
+                ))
+            })?;
+            mapped.collect::<std::result::Result<Vec<_>, _>>()?
+        };
+
+        let tx = self.conn.transaction()?;
+        if !rows.is_empty() {
+            let mut update_conv = tx.prepare(
+                "UPDATE conversations
+                 SET model_id = ?1,
+                     total_tokens = ?2,
+                     turn_count = ?3,
+                     created_at = ?4,
+                     updated_at = ?5,
+                     system_instruction = ?6,
+                     run_settings_json = ?7
+                 WHERE id = ?8",
+            )?;
+            let mut delete_turns = tx.prepare("DELETE FROM turns WHERE conversation_id = ?1")?;
+            let mut delete_fts = tx.prepare("DELETE FROM turns_fts WHERE conversation_id = ?1")?;
+            let mut insert_turn = tx.prepare(
+                "INSERT INTO turns (
+                    conversation_id, turn_index, role, payload_json, plain_text,
+                    token_count, timestamp, estimated_height
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            )?;
+            let mut insert_fts = tx.prepare(
+                "INSERT INTO turns_fts (conversation_id, turn_index, title, plain_text)
+                 VALUES (?1, ?2, ?3, ?4)",
+            )?;
+
+            for (id, existing_title, source_filename, compressed) in rows {
+                let raw_json = zstd::stream::decode_all(compressed.as_slice())?;
+                let conv = crate::schema::parse_ai_studio_backup(
+                    &raw_json,
+                    source_filename.as_deref(),
+                )?;
+                let run_settings_json = conv
+                    .run_settings
+                    .as_ref()
+                    .map(serde_json::to_string)
+                    .transpose()?;
+
+                update_conv.execute(params![
+                    conv.model_id,
+                    conv.total_tokens.map(|v| v as i64),
+                    conv.turns.len() as i64,
+                    conv.created_at,
+                    conv.updated_at,
+                    conv.system_instruction,
+                    run_settings_json,
+                    id,
+                ])?;
+                delete_turns.execute(params![id])?;
+                delete_fts.execute(params![id])?;
+
+                for turn in &conv.turns {
+                    let role_str = match turn.role {
+                        TurnRole::User => "user",
+                        TurnRole::Model => "model",
+                    };
+                    let payload_json = serde_json::to_string(turn)?;
+                    let plain = turn.searchable_text();
+                    insert_turn.execute(params![
+                        id,
+                        turn.turn_index as i64,
+                        role_str,
+                        payload_json,
+                        plain,
+                        turn.token_count.map(|v| v as i64),
+                        turn.timestamp,
+                        turn.estimated_height as i64
+                    ])?;
+                    insert_fts.execute(params![
+                        id,
+                        turn.turn_index as i64,
+                        existing_title,
+                        plain
+                    ])?;
+                }
+                if conv.turns.is_empty() {
+                    insert_fts.execute(params![id, 0i64, existing_title, ""])?;
+                }
+            }
+        }
+        tx.execute_batch("PRAGMA user_version = 1;")?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -355,11 +469,25 @@ impl LibraryDb {
             .optional()?
             .ok_or_else(|| ExporterError::NotFound(format!("Conversation {conv_id}")))?;
 
-        let run_settings: Option<NormalizedRunSettings> = row
+        let mut run_settings: Option<NormalizedRunSettings> = row
             .9
             .as_deref()
             .map(serde_json::from_str)
             .transpose()?;
+        if let Some(ref mut rs) = run_settings {
+            if rs.model_display_name.is_none() {
+                rs.model_display_name = rs
+                    .model
+                    .as_deref()
+                    .map(crate::models::display_name_for_model)
+                    .filter(|s| !s.is_empty());
+            }
+        }
+        let model_display_name = row
+            .3
+            .as_deref()
+            .map(crate::models::display_name_for_model)
+            .filter(|s| !s.is_empty());
 
         let mut rail_stmt = self.conn.prepare(
             "SELECT turn_index, role, estimated_height
@@ -386,6 +514,7 @@ impl LibraryDb {
             project_id: row.1,
             title: row.2,
             model_id: row.3,
+            model_display_name,
             total_tokens: row.4,
             turn_count: row.5,
             created_at: row.6,
@@ -471,6 +600,7 @@ impl LibraryDb {
             created_at: meta.created_at,
             updated_at: meta.updated_at,
             model_id: meta.model_id,
+            model_display_name: meta.model_display_name,
             total_tokens: meta.total_tokens,
             system_instruction: meta.system_instruction,
             run_settings: meta.run_settings,

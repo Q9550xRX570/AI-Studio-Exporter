@@ -236,18 +236,55 @@
     return list;
   });
 
-  // Cap rendered Turn Rail ticks to <= 64 evenly distributed turns so 400+ turn
-  // conversations never suffer overlapping pointer hit-targets on the rail.
+  // Cap rendered Turn Rail ticks to <= 64 and enforce a minimum vertical spacing
+  // (minDeltaPct = 1.5%) so adjacent ticks never cluster or overlap at any conversation length.
   let sampledRailTicks = $derived.by(() => {
     const all = meta.rail_ticks;
+    if (all.length === 0) return [];
     const maxTicks = 64;
-    if (all.length <= maxTicks) return all;
-    const out = [];
-    for (let k = 0; k < maxTicks; k++) {
-      const idx = Math.round((k * (all.length - 1)) / (maxTicks - 1));
-      out.push(all[idx]);
+    const minDeltaPct = 1.5;
+    const minTop = 1;
+    const maxTop = 98;
+
+    const picked =
+      all.length <= maxTicks
+        ? all
+        : Array.from({ length: maxTicks }, (_, k) => {
+            const idx = Math.round((k * (all.length - 1)) / (maxTicks - 1));
+            return all[idx];
+          });
+
+    const positions = picked.map((tick, i) => {
+      const raw =
+        totalHeight > 0
+          ? ((offsets[tick.turn_index] ?? 0) / totalHeight) * 100
+          : picked.length > 1
+            ? (i / (picked.length - 1)) * (maxTop - minTop) + minTop
+            : minTop;
+      return Math.min(maxTop, Math.max(minTop, raw));
+    });
+
+    // Forward pass: push down any tick closer than minDeltaPct to its predecessor
+    for (let i = 1; i < positions.length; i++) {
+      if (positions[i] < positions[i - 1] + minDeltaPct) {
+        positions[i] = positions[i - 1] + minDeltaPct;
+      }
     }
-    return out;
+
+    // Backward clamp: keep the last tick <= maxTop while preserving >= minDeltaPct spacing
+    if (positions.length > 0 && positions[positions.length - 1] > maxTop) {
+      positions[positions.length - 1] = maxTop;
+      for (let i = positions.length - 2; i >= 0; i--) {
+        if (positions[i] > positions[i + 1] - minDeltaPct) {
+          positions[i] = Math.max(minTop, positions[i + 1] - minDeltaPct);
+        }
+      }
+    }
+
+    return picked.map((tick, i) => ({
+      tick,
+      topPct: positions[i],
+    }));
   });
 </script>
 
@@ -260,7 +297,7 @@
     role="log"
     aria-label="Conversation turns"
   >
-    <div class="vscroll-column" style:height={`${Math.max(totalHeight + 40, 200)}px`}>
+    <div class="vscroll-column" style:height={`${Math.max(totalHeight + 72, 200)}px`}>
       {#each visibleIndices as idx (idx)}
         {@const turn = turnCache.get(idx)}
         {@const top = offsets[idx] ?? 0}
@@ -412,18 +449,17 @@
 
   {#if showTurnRail && sampledRailTicks.length > 0}
     <nav class="turn-rail" aria-label="Turn navigation">
-      {#each sampledRailTicks as tick (tick.turn_index)}
-        {@const pct = totalHeight > 0 ? ((offsets[tick.turn_index] ?? 0) / totalHeight) * 100 : 0}
+      {#each sampledRailTicks as entry (entry.tick.turn_index)}
         <button
           type="button"
           class="rail-tick"
-          class:rail-tick-user={tick.role === 'user'}
-          class:rail-tick-active={Math.abs(tick.turn_index - activeTurnIndex) <= Math.ceil(meta.rail_ticks.length / 64)}
-          data-rail-turn={tick.turn_index}
-          style:top={`${Math.min(98, Math.max(1, pct))}%`}
-          title={`Turn ${tick.turn_index + 1}`}
-          aria-label={`Jump to turn ${tick.turn_index + 1}`}
-          onclick={() => app.jumpToTurn(tick.turn_index)}
+          class:rail-tick-user={entry.tick.role === 'user'}
+          class:rail-tick-active={Math.abs(entry.tick.turn_index - activeTurnIndex) <= Math.ceil(meta.rail_ticks.length / 64)}
+          data-rail-turn={entry.tick.turn_index}
+          style:top={`${entry.topPct}%`}
+          title={`Turn ${entry.tick.turn_index + 1}`}
+          aria-label={`Jump to turn ${entry.tick.turn_index + 1}`}
+          onclick={() => app.jumpToTurn(entry.tick.turn_index)}
         ></button>
       {/each}
     </nav>
@@ -443,7 +479,7 @@
     flex: 1;
     overflow-y: auto;
     overflow-x: hidden;
-    padding: 20px 28px 36px;
+    padding: 20px 28px 64px;
   }
 
   .vscroll-column {
@@ -700,7 +736,7 @@
 
   @media (max-width: 767px) {
     .vscroll-viewport {
-      padding: 14px 14px 28px;
+      padding: 14px 14px 56px;
     }
     .turn-user .turn-body {
       max-width: 90%;

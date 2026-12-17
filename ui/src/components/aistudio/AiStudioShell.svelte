@@ -1,6 +1,11 @@
 <script lang="ts">
   import { app } from '../../lib/appState.svelte';
-  import * as api from '../../lib/backend';
+  import {
+    translateMediaResolution,
+    translateSafetyLabel,
+    translateThinkingLevel,
+    translateToolLabel,
+  } from '../../lib/i18n';
   import AppMark from '../shared/AppMark.svelte';
   import VirtualTurnList from '../shared/VirtualTurnList.svelte';
 
@@ -12,17 +17,44 @@
   let titleDraft = $state('');
   let moreMenuOpen = $state(false);
   let moveSubmenuOpen = $state(false);
-  let toolsExpanded = $state(true);
-  let advancedExpanded = $state(true);
   let sysInstrExpanded = $state(false);
   let creatingProject = $state(false);
   let newProjectName = $state('');
   let findInputEl = $state<HTMLInputElement | null>(null);
 
+  let activeTools = $derived.by(() => {
+    const rs = app.activeConvMeta?.run_settings;
+    if (!rs) return [];
+    return rs.tools.filter((tool) => tool.enabled);
+  });
+
+  let hasRunParams = $derived.by(() => {
+    const rs = app.activeConvMeta?.run_settings;
+    if (!rs) return false;
+    return Boolean(
+      rs.temperature !== null ||
+        rs.thinking_level ||
+        rs.thinking_budget !== null ||
+        rs.top_p !== null ||
+        rs.top_k !== null ||
+        rs.max_output_tokens !== null ||
+        rs.media_resolution ||
+        rs.response_mime_type,
+    );
+  });
+
   let hasRunSettings = $derived.by(() => {
     const m = app.activeConvMeta;
     if (!m) return false;
-    return Boolean(m.system_instruction || m.run_settings);
+    if (m.system_instruction && m.system_instruction.trim().length > 0) return true;
+    const rs = m.run_settings;
+    if (!rs) return false;
+    return Boolean(
+      rs.model ||
+        hasRunParams ||
+        activeTools.length > 0 ||
+        rs.safety_settings.length > 0,
+    );
   });
 
   function closeMenus() {
@@ -545,7 +577,8 @@
       <div class="ais-right-scroll">
         {#if rs?.model}
           <div class="ais-ro-card" aria-readonly="true">
-            <div class="ais-ro-card-title">{rs.model}</div>
+            <div class="ais-ro-model-name">{rs.model_display_name ?? rs.model}</div>
+            <div class="ais-ro-model-id">{rs.model}</div>
           </div>
         {/if}
 
@@ -567,116 +600,87 @@
           </div>
         {/if}
 
-        {#if rs?.temperature !== null && rs?.temperature !== undefined}
-          <div class="ais-ro-section" aria-readonly="true">
-            <div class="ais-ro-label">{app.t.temperature}</div>
-            <div class="ais-ro-slider-row">
-              <div class="ais-ro-track">
-                <div
-                  class="ais-ro-fill"
-                  style:width={`${Math.min(100, Math.max(0, (rs.temperature / 2) * 100))}%`}
-                ></div>
-                <div
-                  class="ais-ro-thumb"
-                  style:left={`${Math.min(100, Math.max(0, (rs.temperature / 2) * 100))}%`}
-                ></div>
+        {#if rs && hasRunParams}
+          <div class="ais-ro-card ais-ro-params" aria-readonly="true">
+            {#if rs.temperature !== null}
+              <div class="ais-ro-kv">
+                <span>{app.t.temperature}</span>
+                <span class="ais-ro-val">{rs.temperature}</span>
               </div>
-              <div class="ais-ro-numbox">{rs.temperature}</div>
-            </div>
+            {/if}
+            {#if rs.thinking_level}
+              <div class="ais-ro-kv">
+                <span>{app.t.thinkingLevel}</span>
+                <span class="ais-ro-val">{translateThinkingLevel(app.t, rs.thinking_level)}</span>
+              </div>
+            {/if}
+            {#if rs.thinking_budget !== null}
+              <div class="ais-ro-kv">
+                <span>{app.t.thinkingBudget}</span>
+                <span class="ais-ro-val">{rs.thinking_budget.toLocaleString()}</span>
+              </div>
+            {/if}
+            {#if rs.top_p !== null}
+              <div class="ais-ro-kv">
+                <span>{app.t.topP}</span>
+                <span class="ais-ro-val">{rs.top_p}</span>
+              </div>
+            {/if}
+            {#if rs.top_k !== null}
+              <div class="ais-ro-kv">
+                <span>{app.t.topK}</span>
+                <span class="ais-ro-val">{rs.top_k}</span>
+              </div>
+            {/if}
+            {#if rs.max_output_tokens !== null}
+              <div class="ais-ro-kv">
+                <span>{app.t.maxOutputTokens}</span>
+                <span class="ais-ro-val">{rs.max_output_tokens.toLocaleString()}</span>
+              </div>
+            {/if}
+            {#if rs.media_resolution}
+              <div class="ais-ro-kv">
+                <span>{app.t.mediaResolution}</span>
+                <span class="ais-ro-val">{translateMediaResolution(app.t, rs.media_resolution)}</span>
+              </div>
+            {/if}
+            {#if rs.response_mime_type}
+              <div class="ais-ro-kv">
+                <span>{app.t.responseFormat}</span>
+                <span class="ais-ro-val ais-ro-mono">{rs.response_mime_type}</span>
+              </div>
+            {/if}
           </div>
         {/if}
 
-        {#if rs?.thinking_level}
-          <div class="ais-ro-section" aria-readonly="true">
-            <div class="ais-ro-label">{app.t.thinkingLevel}</div>
-            <div class="ais-ro-select">{rs.thinking_level}</div>
-          </div>
-        {/if}
-
-        {#if rs && rs.tools.length > 0}
+        {#if activeTools.length > 0}
           <div class="ais-ro-divider"></div>
-          <button
-            type="button"
-            class="ais-collapse-header"
-            aria-expanded={toolsExpanded}
-            onclick={() => (toolsExpanded = !toolsExpanded)}
-          >
-            <span>{app.t.tools}</span>
-            <span class="ms-icon">{toolsExpanded ? 'keyboard_arrow_up' : 'keyboard_arrow_down'}</span>
-          </button>
-
-          {#if toolsExpanded}
-            <div class="ais-tools-list" aria-readonly="true">
-              {#each rs.tools as tool}
-                <div class="ais-tool-row">
-                  <div class="ais-tool-text">
-                    <span class="ais-tool-label">{tool.label}</span>
-                    {#if tool.enabled && tool.source_label}
-                      <span class="ais-tool-source">Source: {tool.source_label}</span>
-                    {/if}
-                  </div>
-                  <div
-                    class="ais-ro-switch"
-                    class:on={tool.enabled}
-                    role="switch"
-                    aria-checked={tool.enabled}
-                    aria-readonly="true"
-                  >
-                    <div class="ais-ro-knob"></div>
-                  </div>
+          <div class="ais-ro-section" aria-readonly="true">
+            <div class="ais-ro-section-title">{app.t.tools}</div>
+            <div class="ais-active-tools">
+              {#each activeTools as tool (tool.key)}
+                <div class="ais-active-tool-item">
+                  <span class="ms-icon ais-tool-check" aria-hidden="true">check</span>
+                  <span class="ais-tool-label">{translateToolLabel(app.t, tool.key, tool.label)}</span>
                 </div>
               {/each}
             </div>
-          {/if}
+          </div>
         {/if}
 
-        {#if rs && (rs.media_resolution || rs.top_p !== null || rs.max_output_tokens !== null || rs.safety_settings.length > 0)}
+        {#if rs && rs.safety_settings.length > 0}
           <div class="ais-ro-divider"></div>
-          <button
-            type="button"
-            class="ais-collapse-header"
-            aria-expanded={advancedExpanded}
-            onclick={() => (advancedExpanded = !advancedExpanded)}
-          >
-            <span>{app.t.advancedSettings}</span>
-            <span class="ms-icon">
-              {advancedExpanded ? 'keyboard_arrow_up' : 'keyboard_arrow_down'}
-            </span>
-          </button>
-
-          {#if advancedExpanded}
-            <div class="ais-adv-list" aria-readonly="true">
-              {#if rs.media_resolution}
-                <div class="ais-ro-section">
-                  <div class="ais-ro-label">{app.t.mediaResolution}</div>
-                  <div class="ais-ro-select">{rs.media_resolution}</div>
-                </div>
-              {/if}
-              {#if rs.top_p !== null}
+          <div class="ais-ro-section" aria-readonly="true">
+            <div class="ais-ro-section-title">{app.t.safetySettings}</div>
+            <div class="ais-safety-list">
+              {#each rs.safety_settings as ss}
                 <div class="ais-ro-kv">
-                  <span>{app.t.topP}</span>
-                  <span>{rs.top_p}</span>
+                  <span>{translateSafetyLabel(app.t, ss.category)}</span>
+                  <span class="ais-ro-val">{translateSafetyLabel(app.t, ss.threshold)}</span>
                 </div>
-              {/if}
-              {#if rs.max_output_tokens !== null}
-                <div class="ais-ro-kv">
-                  <span>{app.t.maxOutputTokens}</span>
-                  <span>{rs.max_output_tokens}</span>
-                </div>
-              {/if}
-              {#if rs.safety_settings.length > 0}
-                <div class="ais-ro-section">
-                  <div class="ais-ro-label">{app.t.safetySettings}</div>
-                  {#each rs.safety_settings as ss}
-                    <div class="ais-ro-kv">
-                      <span>{ss.category}</span>
-                      <span>{ss.threshold}</span>
-                    </div>
-                  {/each}
-                </div>
-              {/if}
+              {/each}
             </div>
-          {/if}
+          </div>
         {/if}
       </div>
     </aside>
@@ -1223,6 +1227,28 @@
     word-break: break-word;
   }
 
+  .ais-ro-model-name {
+    font-size: var(--text-sm);
+    font-weight: var(--font-weight-medium);
+    color: var(--text-primary);
+    line-height: 1.35;
+    word-break: break-word;
+  }
+
+  .ais-ro-model-id {
+    margin-top: 3px;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    color: var(--text-muted);
+    word-break: break-all;
+  }
+
+  .ais-ro-params {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+
   .ais-ro-si {
     margin-top: 6px;
     font-size: var(--text-xs);
@@ -1251,64 +1277,10 @@
     cursor: default;
   }
 
-  .ais-ro-label {
+  .ais-ro-section-title {
     font-size: var(--text-xs);
-    color: var(--text-secondary);
-  }
-
-  .ais-ro-slider-row {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-
-  .ais-ro-track {
-    position: relative;
-    flex: 1;
-    height: 3px;
-    border-radius: var(--radius-pill);
-    background: var(--slider-track-bg);
-  }
-
-  .ais-ro-fill {
-    position: absolute;
-    left: 0;
-    top: 0;
-    bottom: 0;
-    background: var(--slider-track);
-    border-radius: var(--radius-pill);
-  }
-
-  .ais-ro-thumb {
-    position: absolute;
-    top: 50%;
-    width: 12px;
-    height: 12px;
-    border-radius: 50%;
-    background: var(--slider-track);
-    transform: translate(-50%, -50%);
-  }
-
-  .ais-ro-numbox {
-    min-width: 36px;
-    padding: 4px 8px;
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--border-card);
-    background: var(--bg-card);
-    text-align: center;
-    font-size: var(--text-xs);
-    color: var(--text-primary);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .ais-ro-select {
-    padding: 8px 10px;
-    border-radius: var(--radius-md);
-    border: 1px solid var(--border-card);
-    background: var(--bg-card);
-    font-size: var(--text-sm);
-    color: var(--text-primary);
-    cursor: default;
+    font-weight: var(--font-weight-medium);
+    color: var(--text-muted);
   }
 
   .ais-ro-divider {
@@ -1317,90 +1289,54 @@
     margin: 4px 0;
   }
 
-  .ais-collapse-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    font-size: var(--text-xs);
-    color: var(--text-muted);
-    padding: 2px 0;
-  }
-
-  .ais-collapse-header .ms-icon {
-    font-size: 16px;
-  }
-
-  .ais-tools-list,
-  .ais-adv-list {
+  .ais-active-tools,
+  .ais-safety-list {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 8px;
   }
 
-  .ais-tool-row {
+  .ais-active-tool-item {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 10px;
+    gap: 8px;
+    padding: 6px 10px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-card);
+    background: var(--bg-card);
     cursor: default;
   }
 
-  .ais-tool-text {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
+  .ais-tool-check {
+    font-size: 15px;
+    color: var(--accent-primary);
+    flex-shrink: 0;
   }
 
   .ais-tool-label {
-    font-size: var(--text-sm);
-    color: var(--text-secondary);
-  }
-
-  .ais-tool-source {
     font-size: var(--text-xs);
-    color: var(--text-muted);
-  }
-
-  .ais-ro-switch {
-    width: 34px;
-    height: 18px;
-    border-radius: var(--radius-pill);
-    background: var(--toggle-off-bg);
-    padding: 2px;
-    flex-shrink: 0;
-    display: flex;
-    align-items: center;
-    cursor: default;
-  }
-
-  .ais-ro-switch.on {
-    background: var(--toggle-on-bg);
-    justify-content: flex-end;
-  }
-
-  .ais-ro-knob {
-    width: 14px;
-    height: 14px;
-    border-radius: 50%;
-    background: var(--toggle-off-knob);
-  }
-
-  .ais-ro-switch.on .ais-ro-knob {
-    background: var(--toggle-on-knob);
+    color: var(--text-secondary);
   }
 
   .ais-ro-kv {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 10px;
     font-size: var(--text-xs);
     color: var(--text-secondary);
     cursor: default;
   }
 
-  .ais-ro-kv span:last-child {
-    color: var(--text-muted);
+  .ais-ro-val {
+    color: var(--text-primary);
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+  }
+
+  .ais-ro-mono {
+    font-family: var(--font-mono);
+    font-size: 11px;
   }
 
   .ais-mobile-only {

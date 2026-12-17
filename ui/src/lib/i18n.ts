@@ -24,6 +24,9 @@ export interface Translations {
   mediaResolution: string;
   safetySettings: string;
   topP: string;
+  topK: string;
+  thinkingBudget: string;
+  responseFormat: string;
   maxOutputTokens: string;
   tokensUnit: string;
   copyMarkdown: string;
@@ -62,6 +65,10 @@ export interface Translations {
   collapse: string;
   nextMatch: string;
   prevMatch: string;
+  toolLabels: Record<string, string>;
+  thinkingLevels: Record<string, string>;
+  mediaResolutions: Record<string, string>;
+  safetyLabels: Record<string, string>;
 }
 
 const EN: Translations = {
@@ -88,6 +95,9 @@ const EN: Translations = {
   mediaResolution: 'Media resolution',
   safetySettings: 'Safety settings',
   topP: 'Top P',
+  topK: 'Top K',
+  thinkingBudget: 'Thinking budget',
+  responseFormat: 'Response format',
   maxOutputTokens: 'Output length',
   tokensUnit: 'tokens',
   copyMarkdown: 'Copy as Markdown',
@@ -126,6 +136,41 @@ const EN: Translations = {
   collapse: 'Show less',
   nextMatch: 'Next match',
   prevMatch: 'Previous match',
+  toolLabels: {
+    structured_outputs: 'Structured outputs',
+    code_execution: 'Code execution',
+    function_calling: 'Function calling',
+    web_search: 'Grounding with Web Search',
+    maps_grounding: 'Grounding with Maps',
+    url_context: 'URL context',
+  },
+  thinkingLevels: {
+    minimal: 'Minimal',
+    low: 'Low',
+    medium: 'Medium',
+    high: 'High',
+    off: 'Off',
+    none: 'None',
+  },
+  mediaResolutions: {
+    default: 'Default',
+    unspecified: 'Default',
+    low: 'Low',
+    medium: 'Medium',
+    high: 'High',
+  },
+  safetyLabels: {
+    harassment: 'Harassment',
+    hate_speech: 'Hate speech',
+    sexually_explicit: 'Sexually explicit',
+    dangerous_content: 'Dangerous content',
+    civic_integrity: 'Civic integrity',
+    off: 'Off',
+    none: 'None',
+    only_high: 'Block only high',
+    medium_and_above: 'Block medium and above',
+    low_and_above: 'Block low and above',
+  },
 };
 
 const TR: Translations = {
@@ -152,6 +197,9 @@ const TR: Translations = {
   mediaResolution: 'Medya çözünürlüğü',
   safetySettings: 'Güvenlik ayarları',
   topP: 'Top P',
+  topK: 'Top K',
+  thinkingBudget: 'Düşünme bütçesi',
+  responseFormat: 'Yanıt biçimi',
   maxOutputTokens: 'Çıktı uzunluğu',
   tokensUnit: 'token',
   copyMarkdown: 'Markdown olarak kopyala',
@@ -190,7 +238,69 @@ const TR: Translations = {
   collapse: 'Daha az göster',
   nextMatch: 'Sonraki eşleşme',
   prevMatch: 'Önceki eşleşme',
+  toolLabels: {
+    structured_outputs: 'Yapılandırılmış çıktılar',
+    code_execution: 'Kod çalıştırma',
+    function_calling: 'Fonksiyon çağırma',
+    web_search: 'Web Araması ile temellendirme',
+    maps_grounding: 'Haritalar ile temellendirme',
+    url_context: 'URL bağlamı',
+  },
+  thinkingLevels: {
+    minimal: 'Minimal',
+    low: 'Düşük',
+    medium: 'Orta',
+    high: 'Yüksek',
+    off: 'Kapalı',
+    none: 'Yok',
+  },
+  mediaResolutions: {
+    default: 'Varsayılan',
+    unspecified: 'Varsayılan',
+    low: 'Düşük',
+    medium: 'Orta',
+    high: 'Yüksek',
+  },
+  safetyLabels: {
+    harassment: 'Taciz',
+    hate_speech: 'Nefret söylemi',
+    sexually_explicit: 'Cinsel içerik',
+    dangerous_content: 'Tehlikeli içerik',
+    civic_integrity: 'Toplumsal bütünlük',
+    off: 'Kapalı',
+    none: 'Yok',
+    only_high: 'Yalnızca yüksek',
+    medium_and_above: 'Orta ve üzeri',
+    low_and_above: 'Düşük ve üzeri',
+  },
 };
+
+function normalizeLookupKey(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/^(harm_category_|block_|thinking_level_|thinking_|media_resolution_)/, '')
+    .replace(/[\s-]+/g, '_');
+}
+
+export function translateToolLabel(t: Translations, key: string, fallback: string): string {
+  return t.toolLabels[key] ?? fallback;
+}
+
+export function translateThinkingLevel(t: Translations, raw: string): string {
+  const key = normalizeLookupKey(raw);
+  return t.thinkingLevels[key] ?? raw;
+}
+
+export function translateMediaResolution(t: Translations, raw: string): string {
+  const key = normalizeLookupKey(raw);
+  return t.mediaResolutions[key] ?? raw;
+}
+
+export function translateSafetyLabel(t: Translations, raw: string): string {
+  const key = normalizeLookupKey(raw);
+  return t.safetyLabels[key] ?? raw;
+}
 
 export function getTranslations(lang: AppLang): Translations {
   return lang === 'tr' ? TR : EN;
