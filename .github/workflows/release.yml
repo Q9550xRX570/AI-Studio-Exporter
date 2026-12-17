@@ -105,13 +105,54 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: android-arm64
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
       - run: npm --prefix ui ci && npm run build
       - run: |
           SDK_MGR=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -n 1)
           yes | "$SDK_MGR" --licenses >/dev/null || true
           "$SDK_MGR" "ndk;27.2.12479018" "platforms;android-35" "build-tools;35.0.0"
           echo "NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> $GITHUB_ENV
-      - run: npx --yes @tauri-apps/cli@2 android init --ci && npx --yes @tauri-apps/cli@2 android build --apk --target aarch64
+      - name: Configure Gradle Maven Central mirror
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat <<'EOF' > ~/.gradle/init.d/maven-mirror.gradle
+          beforeSettings { settings ->
+              settings.pluginManagement.repositories.maven {
+                  url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
+              }
+          }
+          allprojects {
+              buildscript {
+                  repositories {
+                      maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+                  }
+              }
+              repositories {
+                  maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
+              }
+          }
+          EOF
+      - name: Build Android APK (with retry on transient registry limits)
+        run: |
+          npx --yes @tauri-apps/cli@2 android init --ci
+          for attempt in 1 2 3; do
+            echo "Android build attempt $attempt/3"
+            if npx --yes @tauri-apps/cli@2 android build --apk --target aarch64; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Attempt $attempt failed, waiting 20s before retry..."
+              sleep 20
+            fi
+          done
+          exit 1
       - name: Align and sign Android APK
         run: |
           UNSIGNED_APK=$(find src-tauri/gen/android/app/build/outputs/apk -name "*release*.apk" | head -n 1)
