@@ -1,10 +1,15 @@
 use crate::error::{ExporterError, Result};
-use crate::exporters::ExportOptions;
+use crate::exporters::{
+    ExportOptions, ExportStrings, collect_run_setting_items, display_model_name, filtered_turns,
+};
 use crate::schema::{ContentBlock, NormalizedConversation, TurnRole};
 use docx_rs::{Docx, Paragraph, Run, RunFonts};
 use std::io::Cursor;
 
 pub fn render_docx(conv: &NormalizedConversation, opts: &ExportOptions) -> Result<Vec<u8>> {
+    let strings = ExportStrings::for_language(opts.language);
+    let model_name = display_model_name(conv);
+    let turns = filtered_turns(conv, opts);
     let mut doc = Docx::new();
 
     doc = doc.add_paragraph(
@@ -12,12 +17,12 @@ pub fn render_docx(conv: &NormalizedConversation, opts: &ExportOptions) -> Resul
     );
 
     let mut meta_parts = Vec::new();
-    if let Some(ref model) = conv.model_id {
-        meta_parts.push(format!("Model: {model}"));
+    if let Some(ref model) = model_name {
+        meta_parts.push(format!("{}: {model}", strings.model_label));
     }
     if opts.include_timestamps_and_tokens {
         if let Some(tokens) = conv.total_tokens {
-            meta_parts.push(format!("{tokens} tokens"));
+            meta_parts.push(format!("{tokens} {}", strings.tokens));
         }
         if let Some(ref ts) = conv.updated_at {
             meta_parts.push(ts.clone());
@@ -37,18 +42,43 @@ pub fn render_docx(conv: &NormalizedConversation, opts: &ExportOptions) -> Resul
     if opts.include_run_settings {
         if let Some(ref si) = conv.system_instruction {
             doc = doc.add_paragraph(
-                Paragraph::new().add_run(Run::new().add_text("System instructions").bold().size(22)),
+                Paragraph::new().add_run(
+                    Run::new()
+                        .add_text(strings.system_instructions)
+                        .bold()
+                        .size(22),
+                ),
             );
             for line in si.lines() {
                 doc = doc.add_paragraph(Paragraph::new().add_run(Run::new().add_text(line).size(20)));
             }
         }
+        if let Some(ref rs) = conv.run_settings {
+            let items = collect_run_setting_items(rs, &strings);
+            if !items.is_empty() {
+                doc = doc.add_paragraph(
+                    Paragraph::new().add_run(
+                        Run::new().add_text(strings.run_settings).bold().size(22),
+                    ),
+                );
+                for (label, value) in items {
+                    doc = doc.add_paragraph(
+                        Paragraph::new().add_run(
+                            Run::new()
+                                .add_text(format!("{label}: {value}"))
+                                .size(19)
+                                .color("555555"),
+                        ),
+                    );
+                }
+            }
+        }
     }
 
-    for turn in &conv.turns {
+    for turn in turns {
         let heading = match turn.role {
-            TurnRole::User => "User",
-            TurnRole::Model => "Model",
+            TurnRole::User => strings.user,
+            TurnRole::Model => strings.model,
         };
         let label = if opts.include_timestamps_and_tokens {
             match &turn.timestamp {
@@ -64,7 +94,13 @@ pub fn render_docx(conv: &NormalizedConversation, opts: &ExportOptions) -> Resul
 
         if opts.include_thoughts && !turn.thought_blocks.is_empty() {
             doc = doc.add_paragraph(
-                Paragraph::new().add_run(Run::new().add_text("Thoughts:").italic().size(19).color("666666")),
+                Paragraph::new().add_run(
+                    Run::new()
+                        .add_text(format!("{}:", strings.thoughts))
+                        .italic()
+                        .size(19)
+                        .color("666666"),
+                ),
             );
             for t in &turn.thought_blocks {
                 for line in t.lines() {
@@ -115,7 +151,12 @@ pub fn render_docx(conv: &NormalizedConversation, opts: &ExportOptions) -> Resul
                 }
                 ContentBlock::ToolCall { name, .. } => {
                     doc = doc.add_paragraph(
-                        Paragraph::new().add_run(Run::new().add_text(format!("Tool: {name}")).size(19).color("555555")),
+                        Paragraph::new().add_run(
+                            Run::new()
+                                .add_text(format!("{}: {name}", strings.tool_label))
+                                .size(19)
+                                .color("555555"),
+                        ),
                     );
                 }
                 ContentBlock::AttachmentRef {
@@ -126,13 +167,23 @@ pub fn render_docx(conv: &NormalizedConversation, opts: &ExportOptions) -> Resul
                 } => {
                     let disp = label.as_deref().or(id.as_deref()).unwrap_or(attachment_type.as_str());
                     doc = doc.add_paragraph(
-                        Paragraph::new().add_run(Run::new().add_text(format!("Attachment: {disp}")).size(19).color("555555")),
+                        Paragraph::new().add_run(
+                            Run::new()
+                                .add_text(format!("{}: {disp}", strings.attachment_label))
+                                .size(19)
+                                .color("555555"),
+                        ),
                     );
                 }
                 ContentBlock::Grounding { sources, .. } => {
                     for s in sources {
                         doc = doc.add_paragraph(
-                            Paragraph::new().add_run(Run::new().add_text(format!("Source: {} ({})", s.title, s.uri)).size(18).color("444444")),
+                            Paragraph::new().add_run(
+                                Run::new()
+                                    .add_text(format!("{}: {} ({})", strings.source_label, s.title, s.uri))
+                                    .size(18)
+                                    .color("444444"),
+                            ),
                         );
                     }
                 }

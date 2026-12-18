@@ -25,8 +25,69 @@ pub struct ImportSummary {
 pub struct ImportProgress {
     pub current_file: String,
     pub processed: usize,
+    #[serde(default)]
+    pub total: Option<usize>,
     pub imported: usize,
     pub skipped: usize,
+}
+
+/// Fast pre-scan over input paths (and ZIP central directories) to estimate total import items.
+fn count_import_candidates(paths: &[impl AsRef<Path>]) -> usize {
+    let mut total = 0usize;
+    for raw_path in paths {
+        let path = raw_path.as_ref();
+        if !path.exists() {
+            continue;
+        }
+        if path.is_dir() {
+            for entry in WalkDir::new(path).follow_links(false).into_iter().flatten() {
+                if !entry.file_type().is_file() {
+                    continue;
+                }
+                let p = entry.path();
+                let rel = p.strip_prefix(path).unwrap_or(p);
+                if is_hidden_or_system_file(rel) {
+                    continue;
+                }
+                total += count_file_or_zip_entries(p);
+            }
+        } else {
+            total += count_file_or_zip_entries(path);
+        }
+    }
+    total
+}
+
+fn count_file_or_zip_entries(path: &Path) -> usize {
+    if path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.eq_ignore_ascii_case("zip"))
+        .unwrap_or(false)
+    {
+        if let Ok(file) = File::open(path) {
+            if let Ok(mut archive) = ZipArchive::new(file) {
+                let limit = archive.len().min(MAX_ZIP_ENTRIES);
+                let mut count = 0usize;
+                for idx in 0..limit {
+                    if let Ok(entry) = archive.by_index(idx) {
+                        if entry.is_dir()
+                            || entry.size() == 0
+                            || entry.size() > MAX_SINGLE_BACKUP_BYTES
+                        {
+                            continue;
+                        }
+                        if is_hidden_or_system_file(Path::new(entry.name())) {
+                            continue;
+                        }
+                        count += 1;
+                    }
+                }
+                return count;
+            }
+        }
+    }
+    1
 }
 
 /// Imports arbitrary local files (extensionless JSON, `.json`), directories (recursively),
@@ -42,6 +103,7 @@ where
 {
     let mut summary = ImportSummary::default();
     let mut processed = 0usize;
+    let mut total = count_import_candidates(paths);
 
     for raw_path in paths {
         let path = raw_path.as_ref();
@@ -67,6 +129,7 @@ where
                     project_id,
                     &mut summary,
                     &mut processed,
+                    &mut total,
                     &mut on_progress,
                 );
             }
@@ -77,6 +140,7 @@ where
                 project_id,
                 &mut summary,
                 &mut processed,
+                &mut total,
                 &mut on_progress,
             );
         }
@@ -143,6 +207,7 @@ pub fn import_bytes_into_summary<F>(
     project_id: Option<&str>,
     summary: &mut ImportSummary,
     processed: &mut usize,
+    total: Option<usize>,
     on_progress: &mut F,
 ) where
     F: FnMut(ImportProgress),
@@ -162,6 +227,25 @@ pub fn import_bytes_into_summary<F>(
             }
         };
         let limit = archive.len().min(MAX_ZIP_ENTRIES);
+        let mut zip_valid = 0usize;
+        for idx in 0..limit {
+            if let Ok(entry) = archive.by_index(idx) {
+                if !entry.is_dir()
+                    && entry.size() > 0
+                    && entry.size() <= MAX_SINGLE_BACKUP_BYTES
+                    && !is_hidden_or_system_file(Path::new(entry.name()))
+                {
+                    zip_valid += 1;
+                }
+            }
+        }
+        let effective_total = Some(
+            total
+                .map(|t| t.saturating_sub(1).saturating_add(zip_valid))
+                .unwrap_or(zip_valid)
+                .max(*processed + zip_valid),
+        );
+
         for idx in 0..limit {
             let entry = match archive.by_index(idx) {
                 Ok(e) => e,
@@ -184,6 +268,7 @@ pub fn import_bytes_into_summary<F>(
             on_progress(ImportProgress {
                 current_file: entry_name.clone(),
                 processed: *processed,
+                total: effective_total.map(|t| t.max(*processed)),
                 imported: summary.imported,
                 skipped: summary.duplicates_skipped + summary.ignored_non_backups,
             });
@@ -221,6 +306,7 @@ pub fn import_bytes_into_summary<F>(
     on_progress(ImportProgress {
         current_file: filename.to_string(),
         processed: *processed,
+        total: total.map(|t| t.max(*processed)),
         imported: summary.imported,
         skipped: summary.duplicates_skipped + summary.ignored_non_backups,
     });
@@ -260,6 +346,7 @@ pub fn import_bytes_into_db(
         project_id,
         &mut summary,
         &mut processed,
+        Some(1),
         &mut |_| {},
     );
     if let Some(id) = summary.imported_ids.into_iter().last() {
@@ -277,6 +364,7 @@ fn process_single_file<F>(
     project_id: Option<&str>,
     summary: &mut ImportSummary,
     processed: &mut usize,
+    total: &mut usize,
     on_progress: &mut F,
 ) where
     F: FnMut(ImportProgress),
@@ -293,14 +381,18 @@ fn process_single_file<F>(
         .map(|e| e.eq_ignore_ascii_case("zip"))
         .unwrap_or(false)
     {
-        process_zip_file(db, path, project_id, summary, processed, on_progress);
+        process_zip_file(db, path, project_id, summary, processed, total, on_progress);
         return;
     }
 
     *processed += 1;
+    if *total < *processed {
+        *total = *processed;
+    }
     on_progress(ImportProgress {
         current_file: filename.clone(),
         processed: *processed,
+        total: Some(*total),
         imported: summary.imported,
         skipped: summary.duplicates_skipped + summary.ignored_non_backups,
     });
@@ -372,6 +464,7 @@ fn process_zip_file<F>(
     project_id: Option<&str>,
     summary: &mut ImportSummary,
     processed: &mut usize,
+    total: &mut usize,
     on_progress: &mut F,
 ) where
     F: FnMut(ImportProgress),
@@ -411,9 +504,13 @@ fn process_zip_file<F>(
             .to_string();
 
         *processed += 1;
+        if *total < *processed {
+            *total = *processed;
+        }
         on_progress(ImportProgress {
             current_file: entry_name.clone(),
             processed: *processed,
+            total: Some(*total),
             imported: summary.imported,
             skipped: summary.duplicates_skipped + summary.ignored_non_backups,
         });

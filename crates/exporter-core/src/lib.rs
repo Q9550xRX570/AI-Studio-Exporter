@@ -191,6 +191,7 @@ mod tests {
                 include_run_settings: true,
                 include_timestamps_and_tokens: true,
                 json_variant: JsonExportVariant::NormalizedPretty,
+                ..Default::default()
             };
             let bytes = export_conversation_to_bytes(&conv, Some(&raw), &opts).unwrap();
             assert!(!bytes.is_empty(), "format {:?} produced empty output", fmt);
@@ -527,6 +528,7 @@ mod tests {
             None,
             &mut summary,
             &mut processed,
+            Some(1),
             &mut |_| {},
         );
         assert_eq!(summary.imported, 1);
@@ -552,10 +554,334 @@ mod tests {
             None,
             &mut summary,
             &mut processed,
+            Some(1),
             &mut |_| {},
         );
         assert_eq!(summary.imported, 2);
         assert_eq!(summary.duplicates_skipped, 1);
         assert!(summary.errors.is_empty());
+    }
+
+    fn four_turn_rich_backup_bytes() -> Vec<u8> {
+        let payload = json!({
+            "runSettings": {
+                "temperature": 0.65,
+                "model": "models/gemini-3-flash-preview",
+                "topP": 0.92,
+                "topK": 32,
+                "maxOutputTokens": 8192,
+                "mediaResolution": "MEDIA_RESOLUTION_HIGH",
+                "responseMimeType": "text/plain",
+                "thinkingLevel": "THINKING_HIGH",
+                "thinkingBudget": 2048,
+                "enableCodeExecution": true,
+                "enableSearchAsATool": true,
+                "safetySettings": [
+                    { "category": "HARM_CATEGORY_HATE_SPEECH", "threshold": "BLOCK_NONE" }
+                ]
+            },
+            "systemInstruction": {
+                "parts": [
+                    { "text": "Sistem yönergesi: net ve eksiksiz yanıt ver." }
+                ]
+            },
+            "chunkedPrompt": {
+                "chunks": [
+                    { "role": "user", "text": "TURN_ONE_USER prompt" },
+                    {
+                        "role": "model",
+                        "isThought": true,
+                        "text": "TURN_TWO_THOUGHT internal reasoning"
+                    },
+                    { "role": "model", "text": "TURN_TWO_MODEL answer" },
+                    { "role": "user", "text": "TURN_THREE_USER followup" },
+                    { "role": "model", "text": "TURN_FOUR_MODEL final reply" }
+                ]
+            }
+        });
+        serde_json::to_vec(&payload).unwrap()
+    }
+
+    #[test]
+    fn test_export_turn_range_and_role_filtering() {
+        use crate::exporters::{ExportLanguage, ExportRoleFilter};
+
+        let raw = four_turn_rich_backup_bytes();
+        let conv = parse_ai_studio_backup(&raw, Some("Range_Role_Test")).unwrap();
+        assert_eq!(conv.turns.len(), 4);
+
+        let all_formats = [
+            ExportFormat::Html,
+            ExportFormat::Pdf,
+            ExportFormat::Markdown,
+            ExportFormat::Txt,
+            ExportFormat::Json,
+            ExportFormat::Docx,
+            ExportFormat::Jsonl,
+            ExportFormat::Csv,
+        ];
+
+        // 1. Range 2..=3 across all 8 formats (includes turn 2 model & turn 3 user; excludes turn 1 & turn 4)
+        for fmt in all_formats {
+            let opts = ExportOptions {
+                format: fmt,
+                turn_start: Some(2),
+                turn_end: Some(3),
+                ..Default::default()
+            };
+            let bytes = export_conversation_to_bytes(&conv, Some(&raw), &opts).unwrap();
+            assert!(!bytes.is_empty());
+            match fmt {
+                ExportFormat::Pdf => assert!(bytes.starts_with(b"%PDF-")),
+                ExportFormat::Docx => assert!(bytes.starts_with(b"PK\x03\x04")),
+                ExportFormat::Json => {
+                    let parsed: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+                    let turns = parsed["turns"].as_array().unwrap();
+                    assert_eq!(turns.len(), 2);
+                    assert_eq!(turns[0]["turn_index"].as_u64(), Some(1));
+                    assert_eq!(turns[1]["turn_index"].as_u64(), Some(2));
+                }
+                ExportFormat::Jsonl => {
+                    let text = String::from_utf8(bytes).unwrap();
+                    let lines: Vec<&str> = text.lines().collect();
+                    assert_eq!(lines.len(), 2);
+                    assert!(text.contains("TURN_TWO_MODEL"));
+                    assert!(text.contains("TURN_THREE_USER"));
+                    assert!(!text.contains("TURN_ONE_USER"));
+                    assert!(!text.contains("TURN_FOUR_MODEL"));
+                    assert!(text.contains("Gemini 3 Flash Preview"));
+                }
+                ExportFormat::Csv => {
+                    let text = String::from_utf8(bytes).unwrap();
+                    let lines: Vec<&str> = text.lines().collect();
+                    assert_eq!(lines.len(), 3); // header + 2 rows
+                    assert!(text.contains("model_display_name"));
+                    assert!(text.contains("Gemini 3 Flash Preview"));
+                    assert!(text.contains("TURN_TWO_MODEL"));
+                    assert!(text.contains("TURN_THREE_USER"));
+                    assert!(!text.contains("TURN_ONE_USER"));
+                    assert!(!text.contains("TURN_FOUR_MODEL"));
+                }
+                ExportFormat::Html | ExportFormat::Markdown | ExportFormat::Txt => {
+                    let text = String::from_utf8(bytes).unwrap();
+                    assert!(text.contains("TURN_TWO_MODEL"));
+                    assert!(text.contains("TURN_THREE_USER"));
+                    assert!(!text.contains("TURN_ONE_USER"));
+                    assert!(!text.contains("TURN_FOUR_MODEL"));
+                }
+            }
+        }
+
+        // 2. Role filter: User only
+        let user_md = String::from_utf8(
+            export_conversation_to_bytes(
+                &conv,
+                None,
+                &ExportOptions {
+                    format: ExportFormat::Markdown,
+                    role_filter: ExportRoleFilter::User,
+                    language: ExportLanguage::En,
+                    ..Default::default()
+                },
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert!(user_md.contains("TURN_ONE_USER"));
+        assert!(user_md.contains("TURN_THREE_USER"));
+        assert!(!user_md.contains("TURN_TWO_MODEL"));
+        assert!(!user_md.contains("TURN_FOUR_MODEL"));
+
+        // 3. Role filter: Model only + range 2..=3 -> only turn 2
+        let model_jsonl = String::from_utf8(
+            export_conversation_to_bytes(
+                &conv,
+                None,
+                &ExportOptions {
+                    format: ExportFormat::Jsonl,
+                    role_filter: ExportRoleFilter::Model,
+                    turn_start: Some(2),
+                    turn_end: Some(3),
+                    ..Default::default()
+                },
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(model_jsonl.lines().count(), 1);
+        assert!(model_jsonl.contains("TURN_TWO_MODEL"));
+    }
+
+    #[test]
+    fn test_export_tr_localization_and_model_display_name() {
+        use crate::exporters::ExportLanguage;
+
+        let raw = four_turn_rich_backup_bytes();
+        let conv = parse_ai_studio_backup(&raw, Some("Turkce_Export_Test")).unwrap();
+
+        let tr_html = String::from_utf8(
+            export_conversation_to_bytes(
+                &conv,
+                None,
+                &ExportOptions {
+                    format: ExportFormat::Html,
+                    language: ExportLanguage::Tr,
+                    ..Default::default()
+                },
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert!(tr_html.contains("<html lang=\"tr\""));
+        assert!(tr_html.contains("Gemini 3 Flash Preview"));
+        assert!(tr_html.contains("Kullanıcı"));
+        assert!(tr_html.contains("Düşünceler"));
+        assert!(tr_html.contains("Sistem talimatları"));
+        assert!(tr_html.contains("Çalıştırma ayarları"));
+        assert!(tr_html.contains("Top K"));
+        assert!(tr_html.contains("Maks. çıktı tokeni"));
+        assert!(tr_html.contains("Medya çözünürlüğü"));
+        assert!(tr_html.contains("Güvenlik ayarları"));
+        assert!(tr_html.contains("8192"));
+
+        let tr_md = String::from_utf8(
+            export_conversation_to_bytes(
+                &conv,
+                None,
+                &ExportOptions {
+                    format: ExportFormat::Markdown,
+                    language: ExportLanguage::Tr,
+                    ..Default::default()
+                },
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert!(tr_md.contains("model: \"Gemini 3 Flash Preview\""));
+        assert!(tr_md.contains("## Sistem talimatları"));
+        assert!(tr_md.contains("## Çalıştırma ayarları"));
+        assert!(tr_md.contains("## Kullanıcı"));
+        assert!(tr_md.contains("<summary>Düşünceler</summary>"));
+        assert!(tr_md.contains("Top K"));
+        assert!(tr_md.contains("Maks. çıktı tokeni"));
+        assert!(tr_md.contains("Medya çözünürlüğü"));
+        assert!(tr_md.contains("Güvenlik ayarları"));
+
+        let tr_txt = String::from_utf8(
+            export_conversation_to_bytes(
+                &conv,
+                None,
+                &ExportOptions {
+                    format: ExportFormat::Txt,
+                    language: ExportLanguage::Tr,
+                    ..Default::default()
+                },
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert!(tr_txt.contains("Model: Gemini 3 Flash Preview"));
+        assert!(tr_txt.contains("[Sistem talimatları]"));
+        assert!(tr_txt.contains("[Çalıştırma ayarları]"));
+        assert!(tr_txt.contains("[Kullanıcı]"));
+        assert!(tr_txt.contains("--- Düşünceler ---"));
+
+        // Typst PDF & DOCX compile cleanly in Turkish with full Run Settings
+        let tr_pdf = export_conversation_to_bytes(
+            &conv,
+            None,
+            &ExportOptions {
+                format: ExportFormat::Pdf,
+                language: ExportLanguage::Tr,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(tr_pdf.starts_with(b"%PDF-"));
+
+        let tr_docx = export_conversation_to_bytes(
+            &conv,
+            None,
+            &ExportOptions {
+                format: ExportFormat::Docx,
+                language: ExportLanguage::Tr,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(tr_docx.starts_with(b"PK\x03\x04"));
+    }
+
+    #[test]
+    fn test_interactive_offline_html_reader_controls() {
+        let raw = four_turn_rich_backup_bytes();
+        let conv = parse_ai_studio_backup(&raw, Some("Offline_Reader_Test")).unwrap();
+
+        let html = String::from_utf8(
+            export_conversation_to_bytes(
+                &conv,
+                None,
+                &ExportOptions {
+                    format: ExportFormat::Html,
+                    theme: ExportTheme::AiStudioDark,
+                    ..Default::default()
+                },
+            )
+            .unwrap(),
+        )
+        .unwrap();
+
+        assert!(html.contains("class=\"exp-toolbar\""));
+        assert!(html.contains("class=\"exp-search-input\""));
+        assert!(html.contains("class=\"exp-match-count\""));
+        assert!(html.contains("data-action=\"prev-hit\""));
+        assert!(html.contains("data-action=\"next-hit\""));
+        assert!(html.contains("data-role-filter=\"all\""));
+        assert!(html.contains("data-role-filter=\"user\""));
+        assert!(html.contains("data-role-filter=\"model\""));
+        assert!(html.contains("data-action=\"toggle-thoughts\""));
+        assert!(html.contains("data-action=\"toggle-theme\""));
+        assert!(html.contains("data-action=\"print\""));
+        assert!(html.contains("class=\"exp-rail\""));
+        assert!(html.contains("data-rail-target=\"turn-0\""));
+        assert!(html.contains("@media print"));
+        // Verify 100% offline: zero external http:// or https:// resources in template or assets
+        assert!(!html.contains("http://"), "unexpected http:// URL in offline HTML");
+        assert!(!html.contains("https://"), "unexpected https:// URL in offline HTML");
+    }
+
+    #[test]
+    fn test_import_progress_reports_total_and_processed() {
+        let dir = TempDir::new().unwrap();
+        std::fs::write(dir.path().join("Backup_One"), neutral_full_backup_bytes()).unwrap();
+        std::fs::write(dir.path().join("ignored.bin"), [0u8, 1, 2, 3]).unwrap();
+
+        let zip_path = dir.path().join("bundle.zip");
+        {
+            let file = std::fs::File::create(&zip_path).unwrap();
+            let mut zw = zip::ZipWriter::new(file);
+            let opts = zip::write::SimpleFileOptions::default();
+            zw.start_file("Archive/Zip_Item_A", opts).unwrap();
+            zw.write_all(&neutral_minimal_backup_bytes()).unwrap();
+            zw.start_file("Archive/Zip_Item_B", opts).unwrap();
+            zw.write_all(&four_turn_rich_backup_bytes()).unwrap();
+            zw.finish().unwrap();
+        }
+
+        let mut db = LibraryDb::open_in_memory().unwrap();
+        let mut events = Vec::new();
+        let summary = import_paths_into_db(&mut db, &[dir.path()], None, |p| {
+            events.push(p);
+        })
+        .unwrap();
+
+        assert_eq!(summary.imported, 3);
+        assert_eq!(summary.ignored_non_backups, 1);
+        assert_eq!(events.len(), 4);
+        for (idx, ev) in events.iter().enumerate() {
+            assert_eq!(ev.processed, idx + 1);
+            assert_eq!(ev.total, Some(4));
+            assert!(!ev.current_file.is_empty());
+        }
     }
 }

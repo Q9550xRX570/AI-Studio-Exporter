@@ -1,5 +1,8 @@
 use crate::error::{ExporterError, Result};
-use crate::exporters::{ExportOptions, ExportTheme};
+use crate::exporters::{
+    ExportOptions, ExportStrings, ExportTheme, collect_run_setting_items, display_model_name,
+    filtered_turns,
+};
 use crate::schema::{ContentBlock, NormalizedConversation, TurnRole};
 use std::sync::OnceLock;
 use typst::diag::{FileError, FileResult};
@@ -120,6 +123,10 @@ pub fn render_pdf(conv: &NormalizedConversation, opts: &ExportOptions) -> Result
 }
 
 fn build_typst_markup(conv: &NormalizedConversation, opts: &ExportOptions) -> String {
+    let strings = ExportStrings::for_language(opts.language);
+    let model_name = display_model_name(conv);
+    let turns = filtered_turns(conv, opts);
+
     let (page_fill, text_fill, strong_fill, muted_fill, pill_fill, card_fill, stroke_fill) =
         match opts.theme {
             ExportTheme::AntigravityDark => (
@@ -158,12 +165,16 @@ fn build_typst_markup(conv: &NormalizedConversation, opts: &ExportOptions) -> St
     ));
 
     let mut meta = Vec::new();
-    if let Some(ref model) = conv.model_id {
-        meta.push(format!("Model: {}", escape_typst(model)));
+    if let Some(ref model) = model_name {
+        meta.push(format!(
+            "{}: {}",
+            escape_typst(strings.model_label),
+            escape_typst(model)
+        ));
     }
     if opts.include_timestamps_and_tokens {
         if let Some(tokens) = conv.total_tokens {
-            meta.push(format!("{tokens} tokens"));
+            meta.push(format!("{tokens} {}", escape_typst(strings.tokens)));
         }
         if let Some(ref ts) = conv.updated_at {
             meta.push(escape_typst(ts));
@@ -183,31 +194,81 @@ fn build_typst_markup(conv: &NormalizedConversation, opts: &ExportOptions) -> St
     if opts.include_run_settings {
         if let Some(ref si) = conv.system_instruction {
             doc.push_str(&format!(
-                "#block(width: 100%, fill: rgb(\"{card_fill}\"), stroke: 0.5pt + rgb(\"{stroke_fill}\"), radius: 6pt, inset: 9pt, breakable: true)[\n  #text(size: 8.5pt, weight: \"bold\", fill: rgb(\"{muted_fill}\"))[System instructions]\n  #v(4pt)\n  {}\n]\n#v(10pt)\n",
+                "#block(width: 100%, fill: rgb(\"{card_fill}\"), stroke: 0.5pt + rgb(\"{stroke_fill}\"), radius: 6pt, inset: 9pt, breakable: true)[\n  #text(size: 8.5pt, weight: \"bold\", fill: rgb(\"{muted_fill}\"))[{}]\n  #v(4pt)\n  {}\n]\n#v(8pt)\n",
+                escape_typst(strings.system_instructions),
                 escape_typst(si)
             ));
         }
+        if let Some(ref rs) = conv.run_settings {
+            let items = collect_run_setting_items(rs, &strings);
+            if !items.is_empty() {
+                let summary_line = items
+                    .into_iter()
+                    .map(|(k, v)| format!("*{}:* {}", escape_typst(&k), escape_typst(&v)))
+                    .collect::<Vec<_>>()
+                    .join("  ·  ");
+                doc.push_str(&format!(
+                    "#block(width: 100%, fill: rgb(\"{card_fill}\"), stroke: 0.5pt + rgb(\"{stroke_fill}\"), radius: 6pt, inset: 8pt, breakable: true)[\n  #text(size: 8.5pt, weight: \"bold\", fill: rgb(\"{muted_fill}\"))[{}]\n  #v(3pt)\n  #text(size: 8.3pt, fill: rgb(\"{text_fill}\"))[{summary_line}]\n]\n#v(10pt)\n",
+                    escape_typst(strings.run_settings),
+                ));
+            }
+        }
     }
 
-    for turn in &conv.turns {
+    for turn in turns {
         match turn.role {
             TurnRole::User => {
                 doc.push_str("#align(right)[\n");
                 doc.push_str(&format!(
                     "#block(width: 84%, fill: rgb(\"{pill_fill}\"), radius: 10pt, inset: (x: 11pt, y: 8pt), breakable: true)[\n#align(left)[\n"
                 ));
-                write_turn_blocks_typst(&mut doc, &turn.content_blocks, card_fill, stroke_fill, muted_fill);
+                doc.push_str(&format!(
+                    "#text(size: 8pt, weight: \"bold\", fill: rgb(\"{muted_fill}\"))[{}]\n#v(3pt)\n",
+                    escape_typst(strings.user)
+                ));
+                write_turn_blocks_typst(
+                    &mut doc,
+                    &turn.content_blocks,
+                    &strings,
+                    card_fill,
+                    stroke_fill,
+                    muted_fill,
+                );
+                if opts.include_timestamps_and_tokens {
+                    if let Some(ref ts) = turn.timestamp {
+                        doc.push_str(&format!(
+                            "\n#v(2pt)\n#text(size: 7.5pt, fill: rgb(\"{muted_fill}\"))[{}]\n",
+                            escape_typst(ts)
+                        ));
+                    }
+                }
                 doc.push_str("]\n]\n]\n#v(10pt)\n");
             }
             TurnRole::Model => {
+                doc.push_str(&format!(
+                    "#text(size: 8pt, weight: \"bold\", fill: rgb(\"{muted_fill}\"))[{}]\n#v(3pt)\n",
+                    escape_typst(strings.model)
+                ));
                 if opts.include_thoughts && !turn.thought_blocks.is_empty() {
                     let combined = turn.thought_blocks.join("\n\n");
+                    let thought_label = match opts.theme {
+                        ExportTheme::AntigravityDark => strings.thought_singular,
+                        _ => strings.thoughts,
+                    };
                     doc.push_str(&format!(
-                        "#block(width: 100%, fill: rgb(\"{card_fill}\"), stroke: 0.5pt + rgb(\"{stroke_fill}\"), radius: 6pt, inset: 8pt, breakable: true)[\n  #text(size: 8.5pt, weight: \"bold\", fill: rgb(\"{muted_fill}\"))[Thoughts]\n  #v(3pt)\n  #text(size: 8.8pt, fill: rgb(\"{muted_fill}\"))[{}]\n]\n#v(6pt)\n",
+                        "#block(width: 100%, fill: rgb(\"{card_fill}\"), stroke: 0.5pt + rgb(\"{stroke_fill}\"), radius: 6pt, inset: 8pt, breakable: true)[\n  #text(size: 8.5pt, weight: \"bold\", fill: rgb(\"{muted_fill}\"))[{}]\n  #v(3pt)\n  #text(size: 8.8pt, fill: rgb(\"{muted_fill}\"))[{}]\n]\n#v(6pt)\n",
+                        escape_typst(thought_label),
                         escape_typst(&combined)
                     ));
                 }
-                write_turn_blocks_typst(&mut doc, &turn.content_blocks, card_fill, stroke_fill, muted_fill);
+                write_turn_blocks_typst(
+                    &mut doc,
+                    &turn.content_blocks,
+                    &strings,
+                    card_fill,
+                    stroke_fill,
+                    muted_fill,
+                );
                 if opts.include_timestamps_and_tokens {
                     if let Some(ref ts) = turn.timestamp {
                         doc.push_str(&format!(
@@ -227,6 +288,7 @@ fn build_typst_markup(conv: &NormalizedConversation, opts: &ExportOptions) -> St
 fn write_turn_blocks_typst(
     out: &mut String,
     blocks: &[ContentBlock],
+    strings: &ExportStrings,
     card_fill: &str,
     stroke_fill: &str,
     muted_fill: &str,
@@ -254,7 +316,8 @@ fn write_turn_blocks_typst(
                 response_json,
             } => {
                 out.push_str(&format!(
-                    "#text(size: 8.5pt, weight: \"bold\", fill: rgb(\"{muted_fill}\"))[Tool: {}]\n\n",
+                    "#text(size: 8.5pt, weight: \"bold\", fill: rgb(\"{muted_fill}\"))[{}: {}]\n\n",
+                    escape_typst(strings.tool_label),
                     escape_typst(name)
                 ));
                 if let Some(a) = args_json {
@@ -275,7 +338,8 @@ fn write_turn_blocks_typst(
                     .or(id.as_deref())
                     .unwrap_or(attachment_type.as_str());
                 out.push_str(&format!(
-                    "#text(size: 8.5pt, fill: rgb(\"{muted_fill}\"))[Attachment ({}): {}]\n\n",
+                    "#text(size: 8.5pt, fill: rgb(\"{muted_fill}\"))[{} ({}): {}]\n\n",
+                    escape_typst(strings.attachment_label),
                     escape_typst(attachment_type),
                     escape_typst(disp)
                 ));
@@ -283,7 +347,8 @@ fn write_turn_blocks_typst(
             ContentBlock::Grounding { queries, sources } => {
                 if !queries.is_empty() {
                     out.push_str(&format!(
-                        "#text(size: 8.3pt, fill: rgb(\"{muted_fill}\"))[Search: {}]\n\n",
+                        "#text(size: 8.3pt, fill: rgb(\"{muted_fill}\"))[{}: {}]\n\n",
+                        escape_typst(strings.search_label),
                         escape_typst(&queries.join(", "))
                     ));
                 }

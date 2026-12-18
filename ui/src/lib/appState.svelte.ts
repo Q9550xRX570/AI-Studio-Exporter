@@ -1,14 +1,45 @@
 import * as api from './backend';
-import { getTranslations, type Translations } from './i18n';
+import { formatMessage, getTranslations, type Translations } from './i18n';
 import type {
+  ActiveProgressState,
   AiStudioTheme,
   AppLang,
+  BatchExportResult,
   ConversationFindResult,
   ConversationMeta,
+  ExportFormat,
+  ExportLanguage,
+  ExportOptions,
+  ExportPreferences,
+  ImportSummary,
+  JsonExportVariant,
   SidebarSnapshot,
   SortOrder,
   UiMode,
 } from './types';
+
+const VALID_EXPORT_FORMATS: ExportFormat[] = [
+  'html',
+  'pdf',
+  'markdown',
+  'txt',
+  'json',
+  'docx',
+  'jsonl',
+  'csv',
+];
+
+function isExportFormat(v: string | undefined): v is ExportFormat {
+  return Boolean(v && (VALID_EXPORT_FORMATS as string[]).includes(v));
+}
+
+function isJsonVariant(v: string | undefined): v is JsonExportVariant {
+  return v === 'normalized_pretty' || v === 'original_raw';
+}
+
+function isExportLang(v: string | undefined): v is ExportLanguage {
+  return v === 'en' || v === 'tr';
+}
 
 export interface HistoryEntry {
   mode: UiMode;
@@ -58,8 +89,22 @@ class AppStore {
     title: string;
   }>({ open: false, mode: 'single', convId: null, projectId: null, title: '' });
 
+  // Live import/export progress card state
+  progress = $state<ActiveProgressState | null>(null);
+
+  // Persisted export preferences (backed by SQLite app_settings)
+  exportPrefs = $state<ExportPreferences>({
+    format: 'html',
+    include_thoughts: true,
+    include_run_settings: true,
+    include_timestamps_and_tokens: true,
+    json_variant: 'normalized_pretty',
+    language: null,
+  });
+
   toastMessage = $state<string | null>(null);
   private toastTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastBackPressAt = 0;
 
   get t(): Translations {
     return getTranslations(this.lang);
@@ -90,15 +135,42 @@ class AppStore {
       if (settings.sort === 'recent' || settings.sort === 'name') {
         this.sortOrder = settings.sort;
       }
+
+      const nextPrefs: ExportPreferences = { ...this.exportPrefs };
+      if (isExportFormat(settings.export_format)) {
+        nextPrefs.format = settings.export_format;
+      }
+      if (settings.export_include_thoughts === 'true' || settings.export_include_thoughts === 'false') {
+        nextPrefs.include_thoughts = settings.export_include_thoughts === 'true';
+      }
+      if (
+        settings.export_include_run_settings === 'true' ||
+        settings.export_include_run_settings === 'false'
+      ) {
+        nextPrefs.include_run_settings = settings.export_include_run_settings === 'true';
+      }
+      if (
+        settings.export_include_metadata === 'true' ||
+        settings.export_include_metadata === 'false'
+      ) {
+        nextPrefs.include_timestamps_and_tokens = settings.export_include_metadata === 'true';
+      }
+      if (isJsonVariant(settings.export_json_variant)) {
+        nextPrefs.json_variant = settings.export_json_variant;
+      }
+      if (isExportLang(settings.export_lang)) {
+        nextPrefs.language = settings.export_lang;
+      }
+      this.exportPrefs = nextPrefs;
     } catch (err) {
-      this.showToast(`Settings load failed: ${String(err)}`);
+      this.showToast(formatMessage(this.t.toastSettingsLoadFailed, { error: String(err) }));
     }
 
     this.applyDocumentAttrs();
     try {
       await this.refreshSidebar();
     } catch (err) {
-      this.showToast(`Library load failed: ${String(err)}`);
+      this.showToast(formatMessage(this.t.toastLibraryLoadFailed, { error: String(err) }));
     }
 
     // Parse addressable URL hash if present: #/<mode>/c/<convId>?turn=<n>
@@ -317,27 +389,161 @@ class AppStore {
     this.activeMatchIndex = 0;
   }
 
+  private async finishImportSummary(res: ImportSummary | null) {
+    if (!res) return;
+    await this.refreshSidebar();
+    if (res.imported > 0) {
+      this.showToast(
+        res.imported === 1
+          ? this.t.toastImportedOne
+          : formatMessage(this.t.toastImportedMany, { count: res.imported }),
+      );
+      if (res.imported_ids.length > 0) {
+        await this.openConversation(res.imported_ids[0]);
+      }
+    } else if (res.duplicates_skipped > 0) {
+      this.showToast(
+        formatMessage(this.t.toastDuplicatesSkipped, { count: res.duplicates_skipped }),
+      );
+    } else if (res.errors.length > 0) {
+      this.showToast(res.errors[0]);
+    } else {
+      this.showToast(this.t.toastNoValidBackups);
+    }
+  }
+
   async importFiles(directory = false, projectId: string | null = null) {
     this.mobileSidebarOpen = false;
     this.mobileRightPanelOpen = false;
     try {
-      const res = await api.pickAndImportFiles(directory, projectId);
-      if (!res) return;
-      await this.refreshSidebar();
-      if (res.imported > 0) {
-        this.showToast(`Imported ${res.imported} conversation${res.imported === 1 ? '' : 's'}`);
-        if (res.imported_ids.length > 0) {
-          await this.openConversation(res.imported_ids[0]);
-        }
-      } else if (res.duplicates_skipped > 0) {
-        this.showToast(`Skipped ${res.duplicates_skipped} duplicate backup(s)`);
-      } else if (res.errors.length > 0) {
-        this.showToast(res.errors[0]);
-      } else {
-        this.showToast('No valid AI Studio JSON backups found');
-      }
+      const res = await api.pickAndImportFiles(directory, projectId, (p) => {
+        this.progress = {
+          kind: 'import',
+          label: p.current_file,
+          current: p.processed,
+          total: p.total ?? null,
+        };
+      });
+      await this.finishImportSummary(res);
     } catch (err) {
-      this.showToast(`Import failed: ${String(err)}`);
+      this.showToast(formatMessage(this.t.toastImportFailed, { error: String(err) }));
+    } finally {
+      this.progress = null;
+    }
+  }
+
+  async importDroppedPaths(paths: string[], projectId: string | null = null) {
+    if (paths.length === 0) return;
+    this.mobileSidebarOpen = false;
+    this.mobileRightPanelOpen = false;
+    this.progress = {
+      kind: 'import',
+      label: '',
+      current: 0,
+      total: paths.length,
+    };
+    try {
+      const res = await api.importLocalPaths(paths, projectId, (p) => {
+        this.progress = {
+          kind: 'import',
+          label: p.current_file,
+          current: p.processed,
+          total: p.total ?? null,
+        };
+      });
+      await this.finishImportSummary(res);
+    } catch (err) {
+      this.showToast(formatMessage(this.t.toastImportFailed, { error: String(err) }));
+    } finally {
+      this.progress = null;
+    }
+  }
+
+  async importDroppedBrowserFiles(files: FileList | File[], projectId: string | null = null) {
+    const list = Array.from(files);
+    if (list.length === 0) return;
+    this.mobileSidebarOpen = false;
+    this.mobileRightPanelOpen = false;
+    this.progress = {
+      kind: 'import',
+      label: list[0]?.name ?? '',
+      current: 0,
+      total: list.length,
+    };
+    try {
+      const res = await api.importBrowserFileList(list, projectId, (p) => {
+        this.progress = {
+          kind: 'import',
+          label: p.current_file,
+          current: p.processed,
+          total: p.total ?? null,
+        };
+      });
+      await this.finishImportSummary(res);
+    } catch (err) {
+      this.showToast(formatMessage(this.t.toastImportFailed, { error: String(err) }));
+    } finally {
+      this.progress = null;
+    }
+  }
+
+  async saveExportPrefs(prefs: ExportPreferences) {
+    this.exportPrefs = { ...prefs };
+    const entries: [string, string][] = [
+      ['export_format', prefs.format],
+      ['export_include_thoughts', String(prefs.include_thoughts)],
+      ['export_include_run_settings', String(prefs.include_run_settings)],
+      ['export_include_metadata', String(prefs.include_timestamps_and_tokens)],
+      ['export_json_variant', prefs.json_variant],
+    ];
+    if (prefs.language) {
+      entries.push(['export_lang', prefs.language]);
+    }
+    await Promise.all(entries.map(([k, v]) => api.setSetting(k, v).catch(() => {})));
+  }
+
+  async runSingleExport(
+    conversationId: string,
+    defaultFilename: string,
+    options: ExportOptions,
+  ): Promise<string | null> {
+    try {
+      const out = await api.exportSingleConversation(conversationId, defaultFilename, options);
+      if (out) {
+        this.showToast(formatMessage(this.t.toastExportedTo, { path: out }));
+      }
+      return out;
+    } catch (err) {
+      this.showToast(formatMessage(this.t.toastExportFailed, { error: String(err) }));
+      return null;
+    }
+  }
+
+  async runBatchExport(
+    projectId: string | null,
+    asZip: boolean,
+    options: ExportOptions,
+  ): Promise<BatchExportResult | null> {
+    try {
+      const res = await api.exportBatchConversations(projectId, asZip, options, (p) => {
+        this.progress = {
+          kind: 'export',
+          label: p.current_title,
+          current: p.completed,
+          total: p.total > 0 ? p.total : null,
+        };
+      });
+      if (res) {
+        this.showToast(
+          formatMessage(this.t.toastExportedCount, { count: res.exported_count }),
+        );
+      }
+      return res;
+    } catch (err) {
+      this.showToast(formatMessage(this.t.toastExportFailed, { error: String(err) }));
+      return null;
+    } finally {
+      this.progress = null;
     }
   }
 
@@ -395,6 +601,57 @@ class AppStore {
     this.mobileSidebarOpen = false;
     this.mobileRightPanelOpen = false;
     this.exportModal = { open: true, mode, convId, projectId, title };
+  }
+
+  openBatchExportAll() {
+    this.openExportModal(
+      'all',
+      null,
+      null,
+      formatMessage(this.t.conversationsCount, { count: this.sidebar.total_conversations }),
+    );
+  }
+
+  /**
+   * Layered Android hardware/gesture Back handler:
+   * 1) Open modal -> close modal
+   * 2) Mobile right/left drawer -> close drawer
+   * 3) Active conversation -> return to home screen
+   * 4) Home screen -> show "Press back again to exit" toast; exit on second press within 2s
+   */
+  handleSystemBack(): 'handled' | 'exit' {
+    if (this.exportModal.open) {
+      this.exportModal.open = false;
+      return 'handled';
+    }
+    if (this.settingsModalOpen) {
+      this.settingsModalOpen = false;
+      return 'handled';
+    }
+    if (this.searchModalOpen) {
+      this.searchModalOpen = false;
+      return 'handled';
+    }
+    if (this.mobileRightPanelOpen) {
+      this.mobileRightPanelOpen = false;
+      return 'handled';
+    }
+    if (this.mobileSidebarOpen) {
+      this.mobileSidebarOpen = false;
+      return 'handled';
+    }
+    if (this.activeConvId) {
+      this.closeConversation();
+      return 'handled';
+    }
+    const now = Date.now();
+    if (now - this.lastBackPressAt <= 2000) {
+      this.lastBackPressAt = 0;
+      return 'exit';
+    }
+    this.lastBackPressAt = now;
+    this.showToast(this.t.pressBackAgainToExit);
+    return 'handled';
   }
 
   showToast(msg: string) {

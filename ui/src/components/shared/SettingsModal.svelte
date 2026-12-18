@@ -22,7 +22,7 @@
         <button
           type="button"
           class="icon-btn close-btn"
-          aria-label="Close"
+          aria-label={app.t.close}
           onclick={() => (app.settingsModalOpen = false)}
         >
           <AgIcon name="x" size={15} />
@@ -123,7 +123,7 @@
             class="action-row-btn"
             onclick={() => {
               app.settingsModalOpen = false;
-              app.openExportModal('all', null, null, `${app.sidebar.total_conversations} conversations`);
+              app.openBatchExportAll();
             }}
           >
             <AgIcon name="download" size={15} />

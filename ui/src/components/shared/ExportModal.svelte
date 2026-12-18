@@ -1,29 +1,49 @@
 <script lang="ts">
   import { app } from '../../lib/appState.svelte';
   import * as api from '../../lib/backend';
-  import type { ExportFormat, ExportOptions, ExportTheme, JsonExportVariant } from '../../lib/types';
+  import { formatMessage } from '../../lib/i18n';
+  import type {
+    ExportFormat,
+    ExportLanguage,
+    ExportOptions,
+    ExportRoleFilter,
+    ExportTheme,
+    JsonExportVariant,
+  } from '../../lib/types';
   import AgIcon from './AgIcon.svelte';
 
-  const FORMATS: { id: ExportFormat; label: string; ext: string }[] = [
-    { id: 'html', label: 'HTML (1:1 Offline Page)', ext: '.html' },
-    { id: 'pdf', label: 'PDF (Vector Typst)', ext: '.pdf' },
-    { id: 'markdown', label: 'Markdown', ext: '.md' },
-    { id: 'txt', label: 'Plain Text', ext: '.txt' },
-    { id: 'json', label: 'JSON', ext: '.json' },
-    { id: 'docx', label: 'Word Document', ext: '.docx' },
-    { id: 'jsonl', label: 'JSON Lines (Dataset)', ext: '.jsonl' },
-    { id: 'csv', label: 'CSV Table', ext: '.csv' },
+  const FORMAT_LIST: { id: ExportFormat; ext: string }[] = [
+    { id: 'html', ext: '.html' },
+    { id: 'pdf', ext: '.pdf' },
+    { id: 'markdown', ext: '.md' },
+    { id: 'txt', ext: '.txt' },
+    { id: 'json', ext: '.json' },
+    { id: 'docx', ext: '.docx' },
+    { id: 'jsonl', ext: '.jsonl' },
+    { id: 'csv', ext: '.csv' },
   ];
 
   const isMobile = api.isMobilePlatform();
   let format = $state<ExportFormat>('html');
   let theme = $state<ExportTheme>('ai_studio_dark');
+  let outputLang = $state<ExportLanguage>('en');
+  let roleFilter = $state<ExportRoleFilter>('all');
+  let turnStartInput = $state('');
+  let turnEndInput = $state('');
   let includeThoughts = $state(true);
   let includeRunSettings = $state(true);
   let includeMetadata = $state(true);
   let jsonVariant = $state<JsonExportVariant>('normalized_pretty');
   let asZip = $state(isMobile);
   let busy = $state(false);
+
+  let maxTurnCount = $derived.by(() => {
+    if (app.exportModal.mode !== 'single') return null;
+    if (app.activeConvMeta && app.activeConvMeta.id === app.exportModal.convId) {
+      return app.activeConvMeta.turn_count;
+    }
+    return null;
+  });
 
   let hasTargets = $derived.by(() => {
     if (app.exportModal.mode === 'single') return Boolean(app.exportModal.convId);
@@ -36,6 +56,16 @@
 
   $effect(() => {
     if (app.exportModal.open) {
+      const prefs = app.exportPrefs;
+      format = prefs.format;
+      includeThoughts = prefs.include_thoughts;
+      includeRunSettings = prefs.include_run_settings;
+      includeMetadata = prefs.include_timestamps_and_tokens;
+      jsonVariant = prefs.json_variant;
+      outputLang = prefs.language ?? app.lang;
+      roleFilter = 'all';
+      turnStartInput = '';
+      turnEndInput = '';
       theme =
         app.mode === 'antigravity'
           ? 'antigravity_dark'
@@ -48,9 +78,27 @@
     }
   });
 
+  function parseOptionalTurn(raw: string): number | null {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    const n = Number.parseInt(trimmed, 10);
+    if (!Number.isFinite(n) || n < 1) return null;
+    return n;
+  }
+
   async function runExport() {
     busy = true;
     try {
+      await app.saveExportPrefs({
+        format,
+        include_thoughts: includeThoughts,
+        include_run_settings: includeRunSettings,
+        include_timestamps_and_tokens: includeMetadata,
+        json_variant: jsonVariant,
+        language: outputLang,
+      });
+
+      const isSingle = app.exportModal.mode === 'single';
       const options: ExportOptions = {
         format,
         theme,
@@ -58,24 +106,25 @@
         include_run_settings: includeRunSettings,
         include_timestamps_and_tokens: includeMetadata,
         json_variant: jsonVariant,
+        language: outputLang,
+        role_filter: isSingle ? roleFilter : 'all',
+        turn_start: isSingle ? parseOptionalTurn(turnStartInput) : null,
+        turn_end: isSingle ? parseOptionalTurn(turnEndInput) : null,
       };
 
-      if (app.exportModal.mode === 'single' && app.exportModal.convId) {
-        const safeStem = app.exportModal.title.replace(/[^\p{L}\p{N}_-]+/gu, '_').slice(0, 64) || 'conversation';
-        const out = await api.exportSingleConversation(app.exportModal.convId, safeStem, options);
+      if (isSingle && app.exportModal.convId) {
+        const safeStem =
+          app.exportModal.title.replace(/[^\p{L}\p{N}_-]+/gu, '_').slice(0, 64) || 'conversation';
+        const out = await app.runSingleExport(app.exportModal.convId, safeStem, options);
         if (out) {
-          app.showToast(`Exported to ${out}`);
           app.exportModal.open = false;
         }
       } else {
-        const res = await api.exportBatchConversations(app.exportModal.projectId, asZip, options);
+        const res = await app.runBatchExport(app.exportModal.projectId, asZip, options);
         if (res) {
-          app.showToast(`Exported ${res.exported_count} conversation(s)`);
           app.exportModal.open = false;
         }
       }
-    } catch (err) {
-      app.showToast(`Export failed: ${String(err)}`);
     } finally {
       busy = false;
     }
@@ -104,7 +153,7 @@
         <button
           type="button"
           class="icon-btn close-btn"
-          aria-label="Close"
+          aria-label={app.t.close}
           onclick={() => (app.exportModal.open = false)}
         >
           <AgIcon name="x" size={15} />
@@ -119,7 +168,7 @@
         <div class="field-group">
           <div class="field-label">{app.t.exportFormat}</div>
           <div class="format-grid">
-            {#each FORMATS as item}
+            {#each FORMAT_LIST as item}
               <button
                 type="button"
                 class="format-btn"
@@ -127,9 +176,31 @@
                 onclick={() => (format = item.id)}
               >
                 <span class="fmt-ext">{item.ext}</span>
-                <span class="fmt-name">{item.label}</span>
+                <span class="fmt-name">{app.t.exportFormats[item.id]}</span>
               </button>
             {/each}
+          </div>
+        </div>
+
+        <div class="inline-row">
+          <div class="field-label">{app.t.outputLanguage}</div>
+          <div class="segmented" role="group" aria-label={app.t.outputLanguage}>
+            <button
+              type="button"
+              data-export-lang="en"
+              class:active={outputLang === 'en'}
+              onclick={() => (outputLang = 'en')}
+            >
+              English
+            </button>
+            <button
+              type="button"
+              data-export-lang="tr"
+              class:active={outputLang === 'tr'}
+              onclick={() => (outputLang = 'tr')}
+            >
+              Türkçe
+            </button>
           </div>
         </div>
 
@@ -137,21 +208,85 @@
           <div class="field-group">
             <label class="field-label" for="exp-theme">{app.t.exportTheme}</label>
             <select id="exp-theme" class="select-input" bind:value={theme}>
-              <option value="antigravity_dark">Antigravity (Dark)</option>
-              <option value="ai_studio_dark">AI Studio (Dark)</option>
-              <option value="ai_studio_light">AI Studio (Light)</option>
-              <option value="print_clean">Print Clean (White)</option>
+              <option value="antigravity_dark">{app.t.exportThemes.antigravity_dark}</option>
+              <option value="ai_studio_dark">{app.t.exportThemes.ai_studio_dark}</option>
+              <option value="ai_studio_light">{app.t.exportThemes.ai_studio_light}</option>
+              <option value="print_clean">{app.t.exportThemes.print_clean}</option>
             </select>
           </div>
         {/if}
 
         {#if format === 'json'}
           <div class="field-group">
-            <label class="field-label" for="exp-json-var">JSON structure</label>
+            <label class="field-label" for="exp-json-var">{app.t.jsonStructure}</label>
             <select id="exp-json-var" class="select-input" bind:value={jsonVariant}>
-              <option value="normalized_pretty">Normalized schema (pretty)</option>
-              <option value="original_raw">Original Google AI Studio backup (.json)</option>
+              <option value="normalized_pretty">{app.t.jsonNormalizedPretty}</option>
+              <option value="original_raw">{app.t.jsonOriginalRaw}</option>
             </select>
+          </div>
+        {/if}
+
+        {#if app.exportModal.mode === 'single'}
+          <div class="inline-row">
+            <div class="field-label">{app.t.messagesFilter}</div>
+            <div class="segmented" role="group" aria-label={app.t.messagesFilter}>
+              <button
+                type="button"
+                data-export-role="all"
+                class:active={roleFilter === 'all'}
+                onclick={() => (roleFilter = 'all')}
+              >
+                {app.t.roleAll}
+              </button>
+              <button
+                type="button"
+                data-export-role="user"
+                class:active={roleFilter === 'user'}
+                onclick={() => (roleFilter = 'user')}
+              >
+                {app.t.roleUserOnly}
+              </button>
+              <button
+                type="button"
+                data-export-role="model"
+                class:active={roleFilter === 'model'}
+                onclick={() => (roleFilter = 'model')}
+              >
+                {app.t.roleModelOnly}
+              </button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <div class="range-header">
+              <span class="field-label">{app.t.turnRange}</span>
+              {#if maxTurnCount}
+                <span class="range-hint">
+                  {formatMessage(app.t.turnRangeHint, { max: maxTurnCount })}
+                </span>
+              {/if}
+            </div>
+            <div class="range-inputs">
+              <input
+                type="number"
+                class="range-input"
+                min="1"
+                max={maxTurnCount ?? undefined}
+                placeholder={app.t.turnRangeFrom}
+                aria-label={app.t.turnRangeFrom}
+                bind:value={turnStartInput}
+              />
+              <span class="range-sep">–</span>
+              <input
+                type="number"
+                class="range-input"
+                min="1"
+                max={maxTurnCount ?? undefined}
+                placeholder={app.t.turnRangeTo}
+                aria-label={app.t.turnRangeTo}
+                bind:value={turnEndInput}
+              />
+            </div>
           </div>
         {/if}
 
@@ -270,9 +405,74 @@
     gap: 6px;
   }
 
+  .inline-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
   .field-label {
     font-size: var(--text-xs);
     color: var(--text-muted);
+  }
+
+  .segmented {
+    display: inline-flex;
+    border: 1px solid var(--border-input);
+    border-radius: var(--radius-md);
+    background: var(--bg-input);
+    padding: 2px;
+    gap: 2px;
+  }
+
+  .segmented button {
+    padding: 5px 10px;
+    border-radius: var(--radius-sm);
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+    transition: background var(--transition-fast), color var(--transition-fast);
+  }
+
+  .segmented button.active {
+    background: var(--bg-surface-row);
+    color: var(--text-primary);
+    font-weight: var(--font-weight-medium);
+  }
+
+  .range-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .range-hint {
+    font-size: var(--text-xs);
+    color: var(--text-placeholder);
+  }
+
+  .range-inputs {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .range-input {
+    flex: 1;
+    min-width: 0;
+    padding: 7px 10px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-input);
+    background: var(--bg-input);
+    color: var(--text-primary);
+    font-size: var(--text-sm);
+  }
+
+  .range-sep {
+    color: var(--text-muted);
+    font-size: var(--text-sm);
   }
 
   .format-grid {

@@ -1,8 +1,8 @@
 use clap::{Parser, ValueEnum};
 use exporter_core::db::LibraryDb;
 use exporter_core::exporters::{
-    ExportFormat, ExportOptions, ExportTheme, JsonExportVariant, batch_export_to_dir,
-    batch_export_to_zip,
+    ExportFormat, ExportLanguage, ExportOptions, ExportRoleFilter, ExportTheme, JsonExportVariant,
+    batch_export_to_dir, batch_export_to_zip,
 };
 use exporter_core::importer::import_paths_into_db;
 use std::path::PathBuf;
@@ -53,6 +53,38 @@ impl From<CliTheme> for ExportTheme {
     }
 }
 
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum CliLang {
+    En,
+    Tr,
+}
+
+impl From<CliLang> for ExportLanguage {
+    fn from(value: CliLang) -> Self {
+        match value {
+            CliLang::En => ExportLanguage::En,
+            CliLang::Tr => ExportLanguage::Tr,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum CliRole {
+    All,
+    User,
+    Model,
+}
+
+impl From<CliRole> for ExportRoleFilter {
+    fn from(value: CliRole) -> Self {
+        match value {
+            CliRole::All => ExportRoleFilter::All,
+            CliRole::User => ExportRoleFilter::User,
+            CliRole::Model => ExportRoleFilter::Model,
+        }
+    }
+}
+
 #[derive(Parser, Debug)]
 #[command(
     name = "ai-studio-exporter-cli",
@@ -74,6 +106,22 @@ struct Cli {
     /// Theme for HTML / PDF exports
     #[arg(short, long, value_enum, default_value_t = CliTheme::AiStudioDark)]
     theme: CliTheme,
+
+    /// Output language for labels and interactive HTML reader UI
+    #[arg(long, value_enum, default_value_t = CliLang::En)]
+    lang: CliLang,
+
+    /// Optional 1-based inclusive starting turn number
+    #[arg(long)]
+    from_turn: Option<u32>,
+
+    /// Optional 1-based inclusive ending turn number
+    #[arg(long)]
+    to_turn: Option<u32>,
+
+    /// Role filter for exported turns
+    #[arg(long, value_enum, default_value_t = CliRole::All)]
+    role: CliRole,
 
     /// Exclude Thoughts sections from output
     #[arg(long, default_value_t = false)]
@@ -106,6 +154,10 @@ fn main() {
         include_run_settings: true,
         include_timestamps_and_tokens: true,
         json_variant: JsonExportVariant::NormalizedPretty,
+        language: cli.lang.into(),
+        role_filter: cli.role.into(),
+        turn_start: cli.from_turn,
+        turn_end: cli.to_turn,
     };
 
     let res = if cli.zip {

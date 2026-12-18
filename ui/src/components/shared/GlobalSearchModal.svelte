@@ -97,7 +97,7 @@
         <button
           type="button"
           class="icon-btn close-btn"
-          aria-label="Close search"
+          aria-label={app.t.close}
           onclick={() => (app.searchModalOpen = false)}
         >
           <AgIcon name="x" size={15} />

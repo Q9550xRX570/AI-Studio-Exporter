@@ -39,6 +39,7 @@ const requiredImports = [
   'import android.os.Bundle',
   'import android.view.View',
   'import android.webkit.WebView',
+  'import androidx.activity.OnBackPressedCallback',
   'import androidx.activity.SystemBarStyle',
   'import androidx.activity.enableEdgeToEdge',
   'import androidx.core.view.ViewCompat',
@@ -56,8 +57,12 @@ const patchedKt = `package ${packageName}
 ${allImports.join('\n')}
 
 class MainActivity : TauriActivity() {
+  private var webViewRef: WebView? = null
+  private lateinit var backCallback: OnBackPressedCallback
+
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
+    webViewRef = webView
     webView.setBackgroundColor(Color.parseColor("#191919"))
   }
 
@@ -87,12 +92,34 @@ class MainActivity : TauriActivity() {
       WindowInsetsCompat.CONSUMED
     }
     ViewCompat.requestApplyInsets(rootView)
+
+    backCallback = object : OnBackPressedCallback(true) {
+      override fun handleOnBackPressed() {
+        val wv = webViewRef
+        if (wv == null) {
+          isEnabled = false
+          onBackPressedDispatcher.onBackPressed()
+          isEnabled = true
+          return
+        }
+        wv.evaluateJavascript(
+          "(function(){try{return window.__AI_STUDIO_EXPORTER_HANDLE_BACK__ ? window.__AI_STUDIO_EXPORTER_HANDLE_BACK__() : 'exit';}catch(e){return 'exit';}})()"
+        ) { result ->
+          if (result != "\\"handled\\"") {
+            backCallback.isEnabled = false
+            onBackPressedDispatcher.onBackPressed()
+            backCallback.isEnabled = true
+          }
+        }
+      }
+    }
+    onBackPressedDispatcher.addCallback(this, backCallback)
   }
 }
 `;
 
 fs.writeFileSync(mainActivityPath, patchedKt, 'utf8');
-console.log(`Patched Android insets in ${path.relative(ROOT, mainActivityPath)}`);
+console.log(`Patched Android insets & back handler in ${path.relative(ROOT, mainActivityPath)}`);
 
 if (fs.existsSync(MANIFEST_PATH)) {
   const manifest = fs.readFileSync(MANIFEST_PATH, 'utf8');

@@ -1,4 +1,4 @@
-import type { AppLang } from './types';
+import type { AppLang, ExportFormat, ExportTheme } from './types';
 
 export interface Translations {
   appName: string;
@@ -44,6 +44,7 @@ export interface Translations {
   projectNamePlaceholder: string;
   create: string;
   cancel: string;
+  close: string;
   save: string;
   interfaceMode: string;
   theme: string;
@@ -54,8 +55,21 @@ export interface Translations {
   sortName: string;
   noMatches: string;
   noConversationsYet: string;
+  conversationsCount: string;
   exportFormat: string;
   exportTheme: string;
+  outputLanguage: string;
+  turnRange: string;
+  turnRangeFrom: string;
+  turnRangeTo: string;
+  turnRangeHint: string;
+  messagesFilter: string;
+  roleAll: string;
+  roleUserOnly: string;
+  roleModelOnly: string;
+  jsonStructure: string;
+  jsonNormalizedPretty: string;
+  jsonOriginalRaw: string;
   includeThoughts: string;
   includeRunSettings: string;
   includeMetadata: string;
@@ -65,6 +79,23 @@ export interface Translations {
   collapse: string;
   nextMatch: string;
   prevMatch: string;
+  importingTitle: string;
+  exportingTitle: string;
+  dropOverlayTitle: string;
+  dropOverlayHint: string;
+  pressBackAgainToExit: string;
+  toastSettingsLoadFailed: string;
+  toastLibraryLoadFailed: string;
+  toastImportFailed: string;
+  toastImportedOne: string;
+  toastImportedMany: string;
+  toastDuplicatesSkipped: string;
+  toastNoValidBackups: string;
+  toastExportedTo: string;
+  toastExportedCount: string;
+  toastExportFailed: string;
+  exportFormats: Record<ExportFormat, string>;
+  exportThemes: Record<ExportTheme, string>;
   toolLabels: Record<string, string>;
   thinkingLevels: Record<string, string>;
   mediaResolutions: Record<string, string>;
@@ -115,6 +146,7 @@ const EN: Translations = {
   projectNamePlaceholder: 'Project name',
   create: 'Create',
   cancel: 'Cancel',
+  close: 'Close',
   save: 'Save',
   interfaceMode: 'Interface mode',
   theme: 'Theme',
@@ -125,8 +157,21 @@ const EN: Translations = {
   sortName: 'Name',
   noMatches: 'No matches',
   noConversationsYet: 'No conversations imported yet',
+  conversationsCount: '{count} conversations',
   exportFormat: 'Format',
   exportTheme: 'Document theme',
+  outputLanguage: 'Output language',
+  turnRange: 'Turn range',
+  turnRangeFrom: 'From',
+  turnRangeTo: 'To',
+  turnRangeHint: 'Optional (1 – {max})',
+  messagesFilter: 'Messages',
+  roleAll: 'All',
+  roleUserOnly: 'User only',
+  roleModelOnly: 'Model only',
+  jsonStructure: 'JSON structure',
+  jsonNormalizedPretty: 'Normalized schema (pretty)',
+  jsonOriginalRaw: 'Original Google AI Studio backup (.json)',
   includeThoughts: 'Include Thoughts',
   includeRunSettings: 'Include Run settings & system instructions',
   includeMetadata: 'Include timestamps & token counts',
@@ -136,6 +181,37 @@ const EN: Translations = {
   collapse: 'Show less',
   nextMatch: 'Next match',
   prevMatch: 'Previous match',
+  importingTitle: 'Importing...',
+  exportingTitle: 'Exporting...',
+  dropOverlayTitle: 'Drop AI Studio backups, folders, or .zip archives to import',
+  dropOverlayHint: 'Extensionless JSON backups, .json files, folders, and Google Takeout .zip archives',
+  pressBackAgainToExit: 'Press back again to exit',
+  toastSettingsLoadFailed: 'Settings load failed: {error}',
+  toastLibraryLoadFailed: 'Library load failed: {error}',
+  toastImportFailed: 'Import failed: {error}',
+  toastImportedOne: 'Imported 1 conversation',
+  toastImportedMany: 'Imported {count} conversations',
+  toastDuplicatesSkipped: 'Skipped {count} duplicate backup(s)',
+  toastNoValidBackups: 'No valid AI Studio JSON backups found',
+  toastExportedTo: 'Exported to {path}',
+  toastExportedCount: 'Exported {count} conversation(s)',
+  toastExportFailed: 'Export failed: {error}',
+  exportFormats: {
+    html: 'HTML (Offline Reader)',
+    pdf: 'PDF (Vector Typst)',
+    markdown: 'Markdown',
+    txt: 'Plain Text',
+    json: 'JSON',
+    docx: 'Word Document',
+    jsonl: 'JSON Lines (Dataset)',
+    csv: 'CSV Table',
+  },
+  exportThemes: {
+    antigravity_dark: 'Antigravity (Dark)',
+    ai_studio_dark: 'AI Studio (Dark)',
+    ai_studio_light: 'AI Studio (Light)',
+    print_clean: 'Print Clean (White)',
+  },
   toolLabels: {
     structured_outputs: 'Structured outputs',
     code_execution: 'Code execution',
@@ -217,6 +293,7 @@ const TR: Translations = {
   projectNamePlaceholder: 'Proje adı',
   create: 'Oluştur',
   cancel: 'İptal',
+  close: 'Kapat',
   save: 'Kaydet',
   interfaceMode: 'Arayüz modu',
   theme: 'Tema',
@@ -227,8 +304,21 @@ const TR: Translations = {
   sortName: 'Ada göre',
   noMatches: 'Eşleşme yok',
   noConversationsYet: 'Henüz içe aktarılmış sohbet yok',
+  conversationsCount: '{count} sohbet',
   exportFormat: 'Dosya biçimi',
   exportTheme: 'Belge teması',
+  outputLanguage: 'Çıktı dili',
+  turnRange: 'Tur aralığı',
+  turnRangeFrom: 'Başlangıç',
+  turnRangeTo: 'Bitiş',
+  turnRangeHint: 'İsteğe bağlı (1 – {max})',
+  messagesFilter: 'Mesajlar',
+  roleAll: 'Tümü',
+  roleUserOnly: 'Sadece Kullanıcı',
+  roleModelOnly: 'Sadece Model',
+  jsonStructure: 'JSON yapısı',
+  jsonNormalizedPretty: 'Normalize şema (okunabilir)',
+  jsonOriginalRaw: 'Orijinal Google AI Studio yedeği (.json)',
   includeThoughts: 'Düşünceleri dahil et',
   includeRunSettings: 'Çalıştırma ayarlarını ve sistem talimatlarını dahil et',
   includeMetadata: 'Zaman damgalarını ve token sayılarını dahil et',
@@ -238,6 +328,37 @@ const TR: Translations = {
   collapse: 'Daha az göster',
   nextMatch: 'Sonraki eşleşme',
   prevMatch: 'Önceki eşleşme',
+  importingTitle: 'İçe aktarılıyor...',
+  exportingTitle: 'Dışa aktarılıyor...',
+  dropOverlayTitle: 'İçe aktarmak için AI Studio yedeklerini, klasörleri veya .zip arşivlerini bırakın',
+  dropOverlayHint: 'Uzantısız JSON yedekleri, .json dosyaları, klasörler ve Google Takeout .zip arşivleri',
+  pressBackAgainToExit: 'Çıkmak için tekrar basın',
+  toastSettingsLoadFailed: 'Ayarlar yüklenemedi: {error}',
+  toastLibraryLoadFailed: 'Kütüphane yüklenemedi: {error}',
+  toastImportFailed: 'İçe aktarma başarısız: {error}',
+  toastImportedOne: '1 sohbet içe aktarıldı',
+  toastImportedMany: '{count} sohbet içe aktarıldı',
+  toastDuplicatesSkipped: '{count} yinelenen yedek atlandı',
+  toastNoValidBackups: 'Geçerli AI Studio JSON yedeği bulunamadı',
+  toastExportedTo: 'Dışa aktarıldı: {path}',
+  toastExportedCount: '{count} sohbet dışa aktarıldı',
+  toastExportFailed: 'Dışa aktarma başarısız: {error}',
+  exportFormats: {
+    html: 'HTML (Çevrimdışı Okuyucu)',
+    pdf: 'PDF (Vektör Typst)',
+    markdown: 'Markdown',
+    txt: 'Düz Metin',
+    json: 'JSON',
+    docx: 'Word Belgesi',
+    jsonl: 'JSON Lines (Veri Seti)',
+    csv: 'CSV Tablosu',
+  },
+  exportThemes: {
+    antigravity_dark: 'Antigravity (Koyu)',
+    ai_studio_dark: 'AI Studio (Koyu)',
+    ai_studio_light: 'AI Studio (Açık)',
+    print_clean: 'Temiz Baskı (Beyaz)',
+  },
   toolLabels: {
     structured_outputs: 'Yapılandırılmış çıktılar',
     code_execution: 'Kod çalıştırma',
@@ -274,6 +395,15 @@ const TR: Translations = {
     low_and_above: 'Düşük ve üzeri',
   },
 };
+
+export function formatMessage(
+  template: string,
+  params: Record<string, string | number>,
+): string {
+  return template.replace(/\{(\w+)\}/g, (_, key: string) =>
+    key in params ? String(params[key]) : `{${key}}`,
+  );
+}
 
 function normalizeLookupKey(raw: string): string {
   return raw

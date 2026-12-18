@@ -97,4 +97,74 @@ test.describe('AI Studio Exporter — Cross-Engine UI & Functional Verification'
       await page.screenshot({ path: path.join(ARTIFACT_DIR, 'aistudio_android_412.png') });
     }
   });
+
+  test('Export modal v3 controls (language, role filter, turn range), TR localization, keyboard shortcuts, and layered back bridge', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await page.goto('/#/ai_studio/c/conv-neutral-1', { waitUntil: 'networkidle' });
+    await expect(page.locator('.ais-conv-heading')).toHaveText('Memory Layout & Pagination Benchmark', {
+      timeout: 10_000,
+    });
+
+    // Ctrl+E opens ExportModal in single-conversation mode
+    await page.keyboard.press('Control+e');
+    const dialog = page.locator('[role="dialog"]');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('[data-export-lang="en"]')).toBeVisible();
+    await expect(dialog.locator('[data-export-lang="tr"]')).toBeVisible();
+    await expect(dialog.locator('[data-export-role="all"]')).toBeVisible();
+    await expect(dialog.locator('[data-export-role="user"]')).toBeVisible();
+    await expect(dialog.locator('[data-export-role="model"]')).toBeVisible();
+    await expect(dialog.locator('input.range-input')).toHaveCount(2);
+
+    // Select Turkish output language, User-only role filter, and turn range 1..3
+    await dialog.locator('[data-export-lang="tr"]').click();
+    await dialog.locator('[data-export-role="user"]').click();
+    await dialog.locator('input.range-input').nth(0).fill('1');
+    await dialog.locator('input.range-input').nth(1).fill('3');
+
+    // Escape closes ExportModal
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+
+    // Ctrl+, opens SettingsModal and switches UI to Turkish
+    await page.keyboard.press('Control+,');
+    await expect(page.locator('[role="dialog"]')).toBeVisible();
+    await page.locator('[role="dialog"] button', { hasText: 'Türkçe' }).click();
+    await expect(page.locator('[role="dialog"] .dialog-title')).toHaveText('Ayarlar');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('[role="dialog"]')).toHaveCount(0);
+
+    // Reopen ExportModal with Ctrl+E and verify Turkish localization across labels & formats
+    await page.keyboard.press('Control+e');
+    await expect(page.locator('[role="dialog"]')).toContainText('Dosya biçimi');
+    await expect(page.locator('[role="dialog"]')).toContainText('Çıktı dili');
+    await expect(page.locator('[role="dialog"]')).toContainText('Tur aralığı');
+    await expect(page.locator('[role="dialog"]')).toContainText('Sadece Kullanıcı');
+    await expect(page.locator('[role="dialog"]')).toContainText('HTML (Çevrimdışı Okuyucu)');
+
+    // Verify Android layered back handler bridge: modal -> conversation -> first back toast -> second back exit
+    const step1 = await page.evaluate(() =>
+      (window as unknown as { __AI_STUDIO_EXPORTER_HANDLE_BACK__: () => string }).__AI_STUDIO_EXPORTER_HANDLE_BACK__(),
+    );
+    expect(step1).toBe('handled');
+    await expect(page.locator('[role="dialog"]')).toHaveCount(0);
+
+    const step2 = await page.evaluate(() =>
+      (window as unknown as { __AI_STUDIO_EXPORTER_HANDLE_BACK__: () => string }).__AI_STUDIO_EXPORTER_HANDLE_BACK__(),
+    );
+    expect(step2).toBe('handled');
+
+    const step3 = await page.evaluate(() =>
+      (window as unknown as { __AI_STUDIO_EXPORTER_HANDLE_BACK__: () => string }).__AI_STUDIO_EXPORTER_HANDLE_BACK__(),
+    );
+    expect(step3).toBe('handled');
+    await expect(page.locator('.exp-toast')).toHaveText('Çıkmak için tekrar basın');
+
+    const step4 = await page.evaluate(() =>
+      (window as unknown as { __AI_STUDIO_EXPORTER_HANDLE_BACK__: () => string }).__AI_STUDIO_EXPORTER_HANDLE_BACK__(),
+    );
+    expect(step4).toBe('exit');
+  });
 });

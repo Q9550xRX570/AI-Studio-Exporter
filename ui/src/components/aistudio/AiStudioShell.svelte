@@ -220,8 +220,7 @@
       <button
         type="button"
         class="ais-nav-row"
-        onclick={() =>
-          app.openExportModal('all', null, null, `${app.sidebar.total_conversations} conversations`)}
+        onclick={() => app.openBatchExportAll()}
       >
         <span class="ms-icon">download</span>
         {#if !app.sidebarCollapsed}

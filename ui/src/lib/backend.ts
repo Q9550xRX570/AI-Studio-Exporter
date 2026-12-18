@@ -5,7 +5,9 @@ import type {
   ConversationFindResult,
   ConversationMeta,
   ExportOptions,
+  ExportProgress,
   GlobalSearchHit,
+  ImportProgress,
   ImportSummary,
   MappedTurnVm,
   ProjectSummary,
@@ -501,9 +503,117 @@ export async function deleteConversation(convId: string): Promise<void> {
   previewStore.conversations.delete(convId);
 }
 
+export async function importLocalPaths(
+  paths: string[],
+  projectId: string | null = null,
+  onProgress?: (progress: ImportProgress) => void,
+): Promise<ImportSummary> {
+  if (!isTauriRuntime()) {
+    return {
+      imported: 0,
+      duplicates_skipped: 0,
+      ignored_non_backups: paths.length,
+      errors: [],
+      imported_ids: [],
+    };
+  }
+  const ch = new Channel<ImportProgress>();
+  ch.onmessage = (msg) => {
+    onProgress?.(msg);
+  };
+  return invoke<ImportSummary>('import_paths', {
+    paths,
+    projectId,
+    onProgress: ch,
+  });
+}
+
+export async function importBrowserFileList(
+  files: FileList | File[],
+  projectId: string | null = null,
+  onProgress?: (progress: ImportProgress) => void,
+): Promise<ImportSummary> {
+  const list = Array.from(files);
+  let imported = 0;
+  let skipped = 0;
+  const imported_ids: string[] = [];
+
+  for (let i = 0; i < list.length; i++) {
+    const f = list[i];
+    onProgress?.({
+      current_file: f.name,
+      processed: i + 1,
+      total: list.length,
+      imported,
+      skipped,
+    });
+    try {
+      const text = await f.text();
+      const parsed = JSON.parse(text);
+      if (parsed && (parsed.chunkedPrompt || parsed.contents)) {
+        const id = `conv-imp-${Date.now()}-${imported}`;
+        const chunks = parsed.chunkedPrompt?.chunks ?? [];
+        const turns: MappedTurnVm[] = [];
+        chunks.forEach((c: { role?: string; text?: string; createTime?: string }) => {
+          if (!c.text) return;
+          turns.push({
+            turn_index: turns.length,
+            role: c.role === 'user' ? 'user' : 'model',
+            mode: 'ai_studio',
+            thought: null,
+            blocks: [{ kind: 'markdown_html', html: `<p>${c.text}</p>`, plain_text: c.text }],
+            timestamp: c.createTime ?? null,
+            token_count: null,
+            estimated_height: 80,
+          });
+        });
+        previewStore.conversations.set(id, {
+          meta: {
+            id,
+            project_id: projectId,
+            title: f.name.replace(/\.json$/i, '').replace(/_/g, ' '),
+            model_id: parsed.runSettings?.model?.replace(/^models\//, '') ?? null,
+            model_display_name: parsed.runSettings?.model?.replace(/^models\//, '') ?? null,
+            total_tokens: null,
+            turn_count: turns.length,
+            created_at: null,
+            updated_at: null,
+            system_instruction: null,
+            run_settings: null,
+            rail_ticks: turns.map((t) => ({
+              turn_index: t.turn_index,
+              role: t.role,
+              estimated_height: t.estimated_height,
+            })),
+          },
+          turns,
+          rawMarkdown: turns.map((t) =>
+            t.blocks.map((b) => (b.kind === 'markdown_html' ? b.plain_text : '')).join('\n'),
+          ),
+        });
+        imported++;
+        imported_ids.push(id);
+      } else {
+        skipped++;
+      }
+    } catch {
+      skipped++;
+    }
+  }
+
+  return {
+    imported,
+    duplicates_skipped: 0,
+    ignored_non_backups: list.length - imported,
+    errors: [],
+    imported_ids,
+  };
+}
+
 export async function pickAndImportFiles(
   directory = false,
   projectId: string | null = null,
+  onProgress?: (progress: ImportProgress) => void,
 ): Promise<ImportSummary | null> {
   if (isTauriRuntime()) {
     const effectiveDir = directory && !isMobilePlatform();
@@ -513,12 +623,7 @@ export async function pickAndImportFiles(
     });
     if (!selected) return null;
     const paths = Array.isArray(selected) ? selected : [selected];
-    const ch = new Channel<{ current_file: string; processed: number }>();
-    return invoke<ImportSummary>('import_paths', {
-      paths,
-      projectId,
-      onProgress: ch,
-    });
+    return importLocalPaths(paths, projectId, onProgress);
   }
   // Browser fallback: trigger native <input type="file"> allowing extensionless files
   return new Promise((resolve) => {
@@ -527,68 +632,8 @@ export async function pickAndImportFiles(
     input.multiple = true;
     input.onchange = async () => {
       const files = Array.from(input.files ?? []);
-      let imported = 0;
-      const imported_ids: string[] = [];
-      for (const f of files) {
-        try {
-          const text = await f.text();
-          const parsed = JSON.parse(text);
-          if (parsed && (parsed.chunkedPrompt || parsed.contents)) {
-            const id = `conv-imp-${Date.now()}-${imported}`;
-            const chunks = parsed.chunkedPrompt?.chunks ?? [];
-            const turns: MappedTurnVm[] = [];
-            chunks.forEach((c: { role?: string; text?: string; createTime?: string }, idx: number) => {
-              if (!c.text) return;
-              turns.push({
-                turn_index: turns.length,
-                role: c.role === 'user' ? 'user' : 'model',
-                mode: 'ai_studio',
-                thought: null,
-                blocks: [{ kind: 'markdown_html', html: `<p>${c.text}</p>`, plain_text: c.text }],
-                timestamp: c.createTime ?? null,
-                token_count: null,
-                estimated_height: 80,
-              });
-              void idx;
-            });
-            previewStore.conversations.set(id, {
-              meta: {
-                id,
-                project_id: projectId,
-                title: f.name.replace(/\.json$/i, '').replace(/_/g, ' '),
-                model_id: parsed.runSettings?.model?.replace(/^models\//, '') ?? null,
-                model_display_name: parsed.runSettings?.model?.replace(/^models\//, '') ?? null,
-                total_tokens: null,
-                turn_count: turns.length,
-                created_at: null,
-                updated_at: null,
-                system_instruction: null,
-                run_settings: null,
-                rail_ticks: turns.map((t) => ({
-                  turn_index: t.turn_index,
-                  role: t.role,
-                  estimated_height: t.estimated_height,
-                })),
-              },
-              turns,
-              rawMarkdown: turns.map((t) =>
-                t.blocks.map((b) => (b.kind === 'markdown_html' ? b.plain_text : '')).join('\n'),
-              ),
-            });
-            imported++;
-            imported_ids.push(id);
-          }
-        } catch {
-          // skip invalid file
-        }
-      }
-      resolve({
-        imported,
-        duplicates_skipped: 0,
-        ignored_non_backups: files.length - imported,
-        errors: [],
-        imported_ids,
-      });
+      const summary = await importBrowserFileList(files, projectId, onProgress);
+      resolve(summary);
     };
     input.click();
   });
@@ -617,6 +662,7 @@ export async function exportBatchConversations(
   projectId: string | null,
   asZip: boolean,
   options: ExportOptions,
+  onProgress?: (progress: ExportProgress) => void,
 ): Promise<BatchExportResult | null> {
   if (isTauriRuntime()) {
     const effectiveZip = asZip || isMobilePlatform();
@@ -627,7 +673,10 @@ export async function exportBatchConversations(
         })
       : await open({ directory: true, multiple: false });
     if (!dest || Array.isArray(dest)) return null;
-    const ch = new Channel<{ current_title: string; completed: number; total: number }>();
+    const ch = new Channel<ExportProgress>();
+    ch.onmessage = (msg) => {
+      onProgress?.(msg);
+    };
     return invoke<BatchExportResult>('export_batch', {
       req: {
         conversation_ids: null,
@@ -639,7 +688,9 @@ export async function exportBatchConversations(
       onProgress: ch,
     });
   }
-  return { exported_count: previewStore.conversations.size, output_paths: ['preview-export'], errors: [] };
+  const total = previewStore.conversations.size;
+  onProgress?.({ current_title: '', completed: total, total });
+  return { exported_count: total, output_paths: ['preview-export'], errors: [] };
 }
 
 export function formatRelativeTime(iso: string | null): string | null {

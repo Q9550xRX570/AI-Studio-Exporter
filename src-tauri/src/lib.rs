@@ -128,6 +128,7 @@ fn import_paths(
 
     let mut processed =
         summary.imported + summary.duplicates_skipped + summary.ignored_non_backups;
+    let uri_total = processed + uri_paths.len();
     for raw_uri in uri_paths {
         let filename = filename_from_uri_or_path(&raw_uri);
         let Ok(file_path) = FilePath::from_str(&raw_uri);
@@ -140,6 +141,7 @@ fn import_paths(
                     project_id.as_deref(),
                     &mut summary,
                     &mut processed,
+                    Some(uri_total),
                     &mut |progress| {
                         let _ = on_progress.send(progress);
                     },

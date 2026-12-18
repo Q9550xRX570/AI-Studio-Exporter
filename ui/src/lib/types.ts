@@ -6,6 +6,38 @@ export type TurnRole = 'user' | 'model';
 export type ExportFormat = 'html' | 'pdf' | 'markdown' | 'txt' | 'json' | 'docx' | 'jsonl' | 'csv';
 export type ExportTheme = 'antigravity_dark' | 'ai_studio_dark' | 'ai_studio_light' | 'print_clean';
 export type JsonExportVariant = 'normalized_pretty' | 'original_raw';
+export type ExportLanguage = 'en' | 'tr';
+export type ExportRoleFilter = 'all' | 'user' | 'model';
+
+export interface ImportProgress {
+  current_file: string;
+  processed: number;
+  total: number | null;
+  imported: number;
+  skipped: number;
+}
+
+export interface ExportProgress {
+  current_title: string;
+  completed: number;
+  total: number;
+}
+
+export interface ActiveProgressState {
+  kind: 'import' | 'export';
+  label: string;
+  current: number;
+  total: number | null;
+}
+
+export interface ExportPreferences {
+  format: ExportFormat;
+  include_thoughts: boolean;
+  include_run_settings: boolean;
+  include_timestamps_and_tokens: boolean;
+  json_variant: JsonExportVariant;
+  language: ExportLanguage | null;
+}
 
 export interface ConversationListItem {
   id: string;
@@ -164,6 +196,10 @@ export interface ExportOptions {
   include_run_settings: boolean;
   include_timestamps_and_tokens: boolean;
   json_variant: JsonExportVariant;
+  language: ExportLanguage;
+  role_filter: ExportRoleFilter;
+  turn_start: number | null;
+  turn_end: number | null;
 }
 
 export interface BatchExportResult {
