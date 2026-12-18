@@ -129,6 +129,7 @@
     position: fixed;
     bottom: 22px;
     right: 22px;
+    max-width: calc(100vw - 32px);
     background: var(--bg-modal);
     border: 1px solid var(--border-input);
     color: var(--text-primary);
@@ -136,5 +137,14 @@
     padding: 8px 14px;
     border-radius: var(--radius-md);
     z-index: 200;
+    word-break: break-word;
+  }
+
+  @media (max-width: 767px) {
+    .exp-toast {
+      left: 16px;
+      right: 16px;
+      bottom: max(16px, env(safe-area-inset-bottom, 0px));
+    }
   }
 </style>

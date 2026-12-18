@@ -4,6 +4,7 @@
    and Light (Material 3 surface counterpart) themes.
    ========================================================================== */
 
+:root,
 :root[data-mode='ai_studio'] {
   /* Fonts (measured live from aistudio.google.com HTML + bundled OFL-1.1) */
   --font-sans: 'Google Sans Flex Variable', 'Google Sans Flex', 'Google Sans Text', 'Inter Variable'; /* source: canlı ölçüm (aistudio.google.com) */
@@ -59,6 +60,7 @@
 }
 
 /* Dark Theme (default — measured directly from attached image.png) */
+:root,
 :root[data-mode='ai_studio'][data-theme='dark'] {
   --bg-shell: #191919; /* source: ekran görüntüsünden ölçüm (sol kenar çubuğu) */
   --bg-main-panel: #191919; /* source: ekran görüntüsünden ölçüm (ana alan) */

@@ -74,22 +74,32 @@ class AppStore {
   }
 
   async init() {
-    const settings = await api.getSettings();
-    if (settings.mode === 'antigravity' || settings.mode === 'ai_studio') {
-      this.mode = settings.mode;
-    }
-    if (settings.theme === 'dark' || settings.theme === 'light') {
-      this.aiStudioTheme = settings.theme;
-    }
-    if (settings.lang === 'en' || settings.lang === 'tr') {
-      this.lang = settings.lang;
-    }
-    if (settings.sort === 'recent' || settings.sort === 'name') {
-      this.sortOrder = settings.sort;
+    this.applyDocumentAttrs();
+
+    try {
+      const settings = await api.getSettings();
+      if (settings.mode === 'antigravity' || settings.mode === 'ai_studio') {
+        this.mode = settings.mode;
+      }
+      if (settings.theme === 'dark' || settings.theme === 'light') {
+        this.aiStudioTheme = settings.theme;
+      }
+      if (settings.lang === 'en' || settings.lang === 'tr') {
+        this.lang = settings.lang;
+      }
+      if (settings.sort === 'recent' || settings.sort === 'name') {
+        this.sortOrder = settings.sort;
+      }
+    } catch (err) {
+      this.showToast(`Settings load failed: ${String(err)}`);
     }
 
     this.applyDocumentAttrs();
-    await this.refreshSidebar();
+    try {
+      await this.refreshSidebar();
+    } catch (err) {
+      this.showToast(`Library load failed: ${String(err)}`);
+    }
 
     // Parse addressable URL hash if present: #/<mode>/c/<convId>?turn=<n>
     const parsed = this.parseHash(window.location.hash);
@@ -308,20 +318,26 @@ class AppStore {
   }
 
   async importFiles(directory = false, projectId: string | null = null) {
-    const res = await api.pickAndImportFiles(directory, projectId);
-    if (!res) return;
-    await this.refreshSidebar();
-    if (res.imported > 0) {
-      this.showToast(`Imported ${res.imported} conversation${res.imported === 1 ? '' : 's'}`);
-      if (res.imported_ids.length > 0) {
-        await this.openConversation(res.imported_ids[0]);
+    this.mobileSidebarOpen = false;
+    this.mobileRightPanelOpen = false;
+    try {
+      const res = await api.pickAndImportFiles(directory, projectId);
+      if (!res) return;
+      await this.refreshSidebar();
+      if (res.imported > 0) {
+        this.showToast(`Imported ${res.imported} conversation${res.imported === 1 ? '' : 's'}`);
+        if (res.imported_ids.length > 0) {
+          await this.openConversation(res.imported_ids[0]);
+        }
+      } else if (res.duplicates_skipped > 0) {
+        this.showToast(`Skipped ${res.duplicates_skipped} duplicate backup(s)`);
+      } else if (res.errors.length > 0) {
+        this.showToast(res.errors[0]);
+      } else {
+        this.showToast('No valid AI Studio JSON backups found');
       }
-    } else if (res.duplicates_skipped > 0) {
-      this.showToast(`Skipped ${res.duplicates_skipped} duplicate backup(s)`);
-    } else if (res.errors.length > 0) {
-      this.showToast(res.errors[0]);
-    } else {
-      this.showToast('No valid AI Studio JSON backups found');
+    } catch (err) {
+      this.showToast(`Import failed: ${String(err)}`);
     }
   }
 
@@ -376,6 +392,8 @@ class AppStore {
     projectId: string | null,
     title: string,
   ) {
+    this.mobileSidebarOpen = false;
+    this.mobileRightPanelOpen = false;
     this.exportModal = { open: true, mode, convId, projectId, title };
   }
 

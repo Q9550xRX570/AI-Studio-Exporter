@@ -475,7 +475,10 @@
           <button
             type="button"
             class="ag-footer-btn"
-            onclick={() => (app.settingsModalOpen = true)}
+            onclick={() => {
+              app.mobileSidebarOpen = false;
+              app.settingsModalOpen = true;
+            }}
           >
             <AgIcon name="settings" size={15} />
             <span>{app.t.settings}</span>

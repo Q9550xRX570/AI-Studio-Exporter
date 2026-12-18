@@ -38,6 +38,7 @@ const requiredImports = [
   'import android.graphics.Color',
   'import android.os.Bundle',
   'import android.view.View',
+  'import android.webkit.WebView',
   'import androidx.activity.SystemBarStyle',
   'import androidx.activity.enableEdgeToEdge',
   'import androidx.core.view.ViewCompat',
@@ -55,6 +56,11 @@ const patchedKt = `package ${packageName}
 ${allImports.join('\n')}
 
 class MainActivity : TauriActivity() {
+  override fun onWebViewCreate(webView: WebView) {
+    super.onWebViewCreate(webView)
+    webView.setBackgroundColor(Color.parseColor("#191919"))
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     val barColor = Color.parseColor("#191919")
     enableEdgeToEdge(

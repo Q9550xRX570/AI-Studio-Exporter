@@ -1,6 +1,9 @@
 <script lang="ts">
   import { app } from '../../lib/appState.svelte';
+  import * as api from '../../lib/backend';
   import AgIcon from './AgIcon.svelte';
+
+  const isMobile = api.isMobilePlatform();
 </script>
 
 {#if app.settingsModalOpen}
@@ -90,17 +93,31 @@
         </div>
 
         <div class="setting-actions">
-          <button
-            type="button"
-            class="action-row-btn"
-            onclick={() => {
-              app.settingsModalOpen = false;
-              void app.importFiles(true);
-            }}
-          >
-            <AgIcon name="folder" size={15} />
-            <span>{app.t.importFolder}</span>
-          </button>
+          {#if isMobile}
+            <button
+              type="button"
+              class="action-row-btn"
+              onclick={() => {
+                app.settingsModalOpen = false;
+                void app.importFiles(false);
+              }}
+            >
+              <AgIcon name="plus" size={15} />
+              <span>{app.t.importBackups}</span>
+            </button>
+          {:else}
+            <button
+              type="button"
+              class="action-row-btn"
+              onclick={() => {
+                app.settingsModalOpen = false;
+                void app.importFiles(true);
+              }}
+            >
+              <AgIcon name="folder" size={15} />
+              <span>{app.t.importFolder}</span>
+            </button>
+          {/if}
           <button
             type="button"
             class="action-row-btn"

@@ -15,14 +15,24 @@
     { id: 'csv', label: 'CSV Table', ext: '.csv' },
   ];
 
+  const isMobile = api.isMobilePlatform();
   let format = $state<ExportFormat>('html');
   let theme = $state<ExportTheme>('ai_studio_dark');
   let includeThoughts = $state(true);
   let includeRunSettings = $state(true);
   let includeMetadata = $state(true);
   let jsonVariant = $state<JsonExportVariant>('normalized_pretty');
-  let asZip = $state(false);
+  let asZip = $state(isMobile);
   let busy = $state(false);
+
+  let hasTargets = $derived.by(() => {
+    if (app.exportModal.mode === 'single') return Boolean(app.exportModal.convId);
+    if (app.exportModal.mode === 'project') {
+      const proj = app.sidebar.projects.find((p) => p.id === app.exportModal.projectId);
+      return (proj?.conversations.length ?? 0) > 0;
+    }
+    return app.sidebar.total_conversations > 0;
+  });
 
   $effect(() => {
     if (app.exportModal.open) {
@@ -32,6 +42,9 @@
           : app.aiStudioTheme === 'light'
             ? 'ai_studio_light'
             : 'ai_studio_dark';
+      if (isMobile && app.exportModal.mode !== 'single') {
+        asZip = true;
+      }
     }
   });
 
@@ -157,7 +170,7 @@
           </label>
           {#if app.exportModal.mode !== 'single'}
             <label class="check-row">
-              <input type="checkbox" bind:checked={asZip} />
+              <input type="checkbox" bind:checked={asZip} disabled={isMobile} />
               <span>{app.t.bundleAsZip}</span>
             </label>
           {/if}
@@ -172,7 +185,12 @@
         >
           {app.t.cancel}
         </button>
-        <button type="button" class="btn-primary" disabled={busy} onclick={runExport}>
+        <button
+          type="button"
+          class="btn-primary"
+          disabled={busy || !hasTargets}
+          onclick={runExport}
+        >
           {busy ? '...' : app.t.exportNow}
         </button>
       </div>
@@ -267,6 +285,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
+    min-width: 0;
     padding: 8px 10px;
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-md);
@@ -355,7 +374,12 @@
     border: 1px solid var(--border-input);
   }
 
-  .btn-primary:hover {
+  .btn-primary:hover:not(:disabled) {
     background: var(--bg-input-btn-hover);
+  }
+
+  .btn-primary:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
   }
 </style>

@@ -321,7 +321,11 @@
         class="icon-btn ais-icon-btn"
         title={app.t.searchAllPlaceholder}
         aria-label={app.t.searchAllPlaceholder}
-        onclick={() => (app.searchModalOpen = true)}
+        onclick={() => {
+          app.mobileSidebarOpen = false;
+          app.mobileRightPanelOpen = false;
+          app.searchModalOpen = true;
+        }}
       >
         <span class="ms-icon">search</span>
       </button>
@@ -330,7 +334,11 @@
         class="icon-btn ais-icon-btn"
         title={app.t.settings}
         aria-label={app.t.settings}
-        onclick={() => (app.settingsModalOpen = true)}
+        onclick={() => {
+          app.mobileSidebarOpen = false;
+          app.mobileRightPanelOpen = false;
+          app.settingsModalOpen = true;
+        }}
       >
         <span class="ms-icon">settings</span>
       </button>

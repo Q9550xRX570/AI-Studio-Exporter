@@ -18,6 +18,11 @@ export function isTauriRuntime(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
 
+export function isMobilePlatform(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+}
+
 /* ==========================================================================
    Browser Preview / E2E Test Harness (Strictly Neutral Synthetic Data)
    Used ONLY when running `vite` / Playwright outside the Tauri native runtime.
@@ -501,9 +506,10 @@ export async function pickAndImportFiles(
   projectId: string | null = null,
 ): Promise<ImportSummary | null> {
   if (isTauriRuntime()) {
+    const effectiveDir = directory && !isMobilePlatform();
     const selected = await open({
-      multiple: !directory,
-      directory,
+      multiple: !effectiveDir,
+      directory: effectiveDir,
     });
     if (!selected) return null;
     const paths = Array.isArray(selected) ? selected : [selected];
@@ -613,7 +619,8 @@ export async function exportBatchConversations(
   options: ExportOptions,
 ): Promise<BatchExportResult | null> {
   if (isTauriRuntime()) {
-    const dest = asZip
+    const effectiveZip = asZip || isMobilePlatform();
+    const dest = effectiveZip
       ? await save({
           defaultPath: 'ai-studio-export.zip',
           filters: [{ name: 'ZIP Archive', extensions: ['zip'] }],
@@ -626,7 +633,7 @@ export async function exportBatchConversations(
         conversation_ids: null,
         project_id: projectId,
         destination: dest,
-        as_zip: asZip,
+        as_zip: effectiveZip,
         options,
       },
       onProgress: ch,
